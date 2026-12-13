@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -197,7 +198,7 @@ fun ChatSettingsScreen(net: Net, hash: String, onBack: () -> Unit, onOpenProfile
                                 .padding(vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Box(Modifier.size(32.dp).clip(CircleShape).background(th.mine ?: MaterialTheme.colorScheme.primary))
+                            ThemePreview(th, th.id == theme, Modifier.width(92.dp).height(64.dp))
                             Spacer(Modifier.width(12.dp))
                             Text(stringResource(th.label), Modifier.weight(1f))
                             if (th.id == theme) Text("✓", color = MaterialTheme.colorScheme.primary)

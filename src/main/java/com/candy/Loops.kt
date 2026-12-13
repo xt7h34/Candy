@@ -18,6 +18,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.automirrored.rounded.Send
@@ -119,7 +124,16 @@ fun LoopsScreen(
 
     LaunchedEffect(hash, refreshKey, retry) { load(null) }
 
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
+    // light mode: the bars around a square loop are light too (dark mode keeps the black). A loop that fills the screen keeps white writing.
+    val lightMode = MaterialTheme.colorScheme.background.luminance() > 0.5f
+    var pageCovers by remember { mutableStateOf(false) }
+    val overVideo = !lightMode || pageCovers
+    val fg = if (overVideo) Color.White else MaterialTheme.colorScheme.onSurface
+    // how far the pager has moved away from the first loop (0 = on it, 1 = one loop down): drives the title's fade-out
+    var scrollAway by remember { mutableStateOf(0f) }
+    val liftPx = with(LocalDensity.current) { 18.dp.toPx() }
+
+    Box(Modifier.fillMaxSize().background(if (lightMode) MaterialTheme.colorScheme.background else Color.Black)) {
         if (loops.isEmpty()) {
             Column(
                 Modifier.align(Alignment.Center).padding(24.dp),
@@ -129,7 +143,7 @@ fun LoopsScreen(
                     CircularProgressIndicator()
                 } else {
                     if (error.isEmpty()) {
-                        Text(stringResource(R.string.loops_empty), color = Color.White)
+                        Text(stringResource(R.string.loops_empty), color = fg)
                     } else {
                         ErrorText(error) { retry++ }
                     }
@@ -138,6 +152,10 @@ fun LoopsScreen(
         } else {
             val start = remember { loops.indexOfFirst { it.id == startId }.coerceAtLeast(0) }
             val pager = rememberPagerState(initialPage = start) { loops.size }
+
+            LaunchedEffect(pager) {
+                snapshotFlow { pager.currentPage + pager.currentPageOffsetFraction }.collect { scrollAway = it }
+            }
 
             // fetch more near the end, and get the beginning of the next two videos ready so they start the moment you swipe
             LaunchedEffect(pager.currentPage, loops.size) {
@@ -158,6 +176,7 @@ fun LoopsScreen(
                     near = abs(pager.currentPage - page) <= 1,
                     onOpenProfile = onOpenProfile,
                     onOpenComments = onOpenComments,
+                    onCovers = { pageCovers = it },
                 )
             }
         }
@@ -169,16 +188,27 @@ fun LoopsScreen(
                     .systemBarsPadding()
                     .padding(8.dp)
                     .clip(CircleShape)
-                    .background(Color.Black.copy(alpha = 0.35f)),
+                    .background(if (overVideo) Color.Black.copy(alpha = 0.35f) else MaterialTheme.colorScheme.surface.copy(alpha = 0.7f)),
             ) {
-                AppIconButton(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.back), onBack, tint = Color.White)
+                AppIconButton(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.back), onBack, tint = fg)
             }
         } else if (loops.isNotEmpty()) {
+            // the screen is already below the status bar, so no extra inset here (it used to be added twice).
+            // The word fades and floats up a little as you swipe to the next loop, and comes back when you return.
             Text(
                 stringResource(R.string.nav_loops),
-                color = Color.White,
+                color = fg,
                 style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.align(Alignment.TopStart).systemBarsPadding().padding(horizontal = Space.lg, vertical = Space.md),
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(horizontal = Space.lg, vertical = Space.sm)
+                    .graphicsLayer {
+                        val p = scrollAway.coerceIn(0f, 1f)
+                        alpha = 1f - p
+                        translationY = -liftPx * p
+                        val k = 1f - 0.12f * p
+                        scaleX = k; scaleY = k
+                    },
             )
         }
     }
@@ -192,6 +222,7 @@ private fun LoopPage(
     near: Boolean,
     onOpenProfile: (String) -> Unit,
     onOpenComments: (String) -> Unit,
+    onCovers: (Boolean) -> Unit,
 ) {
     val ctx = LocalContext.current
     var poster by remember(loop.id) { mutableStateOf<Bitmap?>(null) }
@@ -216,7 +247,15 @@ private fun LoopPage(
         if (active) net.post("/candy/loop/view", JSONObject().put("id", loop.id))
     }
 
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
+    val lightMode = MaterialTheme.colorScheme.background.luminance() > 0.5f
+    val cover0 = poster
+    // true once we know the video fills the whole screen (then the writing sits on the picture, so it stays white)
+    val covers = cover0 != null && cover0.width.toFloat() / cover0.height.toFloat() < 0.8f
+    val overVideo = !lightMode || covers
+    val fg = if (overVideo) Color.White else MaterialTheme.colorScheme.onSurface
+    LaunchedEffect(active, covers) { if (active) onCovers(covers) }
+
+    Box(Modifier.fillMaxSize().background(if (lightMode) MaterialTheme.colorScheme.background else Color.Black)) {
         val cover = poster
         // like Reels: a video made for a phone (tall) fills the whole screen; a wide one stays whole in the middle
         val fill = cover == null || cover.width.toFloat() / cover.height.toFloat() < 0.8f
@@ -256,20 +295,22 @@ private fun LoopPage(
         )
 
         // the writing and the buttons stay on the edges of the screen, whatever shape the video is, like Reels
-        Box(
-            Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .height(300.dp)
-                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.7f)))),
-        )
-        Box(
-            Modifier
-                .align(Alignment.TopCenter)
-                .fillMaxWidth()
-                .height(130.dp)
-                .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.45f), Color.Transparent))),
-        )
+        if (overVideo) {
+            Box(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(300.dp)
+                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.7f)))),
+            )
+            Box(
+                Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .height(130.dp)
+                    .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.45f), Color.Transparent))),
+            )
+        }
 
         HeartBurst(burst, Modifier.align(Alignment.Center))
         AnimatedVisibility(
@@ -284,16 +325,23 @@ private fun LoopPage(
         }
 
         LoopInfo(
-            net, loop, expanded, { expanded = !expanded }, onOpenProfile,
+            net, loop, expanded, { expanded = !expanded }, onOpenProfile, fg,
             Modifier.align(Alignment.BottomStart).fillMaxWidth(0.74f).padding(start = Space.lg, end = Space.sm, bottom = Space.lg),
         )
         Column(
-            Modifier.align(Alignment.BottomEnd).padding(end = Space.sm, bottom = Space.lg),
+            Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = Space.sm, bottom = Space.lg)
+                // light mode on a square loop: the buttons straddle the picture and the light bar, so they get a soft light backing
+                .then(
+                    if (overVideo) Modifier
+                    else Modifier.clip(RoundedCornerShape(24.dp)).background(MaterialTheme.colorScheme.surface.copy(alpha = 0.78f)).padding(vertical = Space.sm, horizontal = 6.dp),
+                ),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(Space.sm),
         ) {
-            LoopActions(net, loop, like, true, onOpenComments) { sending = true }
-            Text(stringResource(R.string.loop_views, loop.views), color = Color(0xCCFFFFFF), style = MaterialTheme.typography.labelSmall)
+            LoopActions(net, loop, like, true, fg, onOpenComments) { sending = true }
+            Text(stringResource(R.string.loop_views, loop.views), color = fg.copy(alpha = 0.8f), style = MaterialTheme.typography.labelSmall)
         }
 
         if (sending) SendLoopDialog(net, loop.id) { sending = false }
@@ -410,6 +458,7 @@ private fun LoopInfo(
     expanded: Boolean,
     onToggle: () -> Unit,
     onOpenProfile: (String) -> Unit,
+    fg: Color,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(Space.sm)) {
@@ -418,15 +467,15 @@ private fun LoopInfo(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Space.sm),
         ) {
-            Avatar(loop.ownerHash, net.token, 38.dp, 0, Modifier.border(1.5.dp, Color.White.copy(alpha = 0.9f), CircleShape))
+            Avatar(loop.ownerHash, net.token, 38.dp, 0, Modifier.border(1.5.dp, fg.copy(alpha = 0.9f), CircleShape))
             Box(Modifier.weight(1f, fill = false)) {
-                NameWithBadge(loop.ownerName.ifBlank { loop.ownerHash }, loop.ownerVerified, MaterialTheme.typography.titleSmall, FontWeight.Bold, loop.ownerBadge, Color.White)
+                NameWithBadge(loop.ownerName.ifBlank { loop.ownerHash }, loop.ownerVerified, MaterialTheme.typography.titleSmall, FontWeight.Bold, loop.ownerBadge, fg)
             }
         }
         if (loop.caption.isNotBlank()) {
             Text(
                 loop.caption,
-                color = Color.White,
+                color = fg,
                 style = MaterialTheme.typography.bodyMedium,
                 maxLines = if (expanded) 12 else 2,
                 overflow = TextOverflow.Ellipsis,
@@ -447,24 +496,25 @@ private fun LoopActions(
     loop: Post,
     like: LikeState,
     vertical: Boolean,
+    fg: Color,
     onOpenComments: (String) -> Unit,
     onShare: () -> Unit,
 ) {
-    LikeButton(net, loop.id, loop.liked, loop.likes, idleTint = Color.White, vertical = vertical, state = like)
+    LikeButton(net, loop.id, loop.liked, loop.likes, idleTint = fg, vertical = vertical, state = like)
     ActionPill(
         androidx.compose.material.icons.Icons.Outlined.ChatBubbleOutline,
         stringResource(R.string.comment_desc),
         { onOpenComments(loop.id) },
         label = loop.comments.toString(),
-        tint = Color.White,
+        tint = fg,
         vertical = vertical,
     )
     ActionPill(
         androidx.compose.material.icons.Icons.AutoMirrored.Rounded.Send,
         stringResource(R.string.share_desc),
         onShare,
-        tint = Color.White,
+        tint = fg,
         vertical = vertical,
     )
-    SaveButton(net, loop.id, loop.saved, Color.White, vertical = vertical)
+    SaveButton(net, loop.id, loop.saved, fg, vertical = vertical)
 }

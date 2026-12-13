@@ -3,6 +3,24 @@ package com.candy
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.unit.dp
 
 /**
  * The look of one chat: the colour of your bubbles, and a tint that fades from the top.
@@ -23,13 +41,11 @@ val ChatThemes = listOf(
     ChatTheme("violet", R.string.theme_violet, Color(0xFF7C4DFF), Color.White, Color(0xFF7C4DFF)),
     ChatTheme("gold", R.string.theme_gold, Color(0xFFB8860B), Color.White, Color(0xFFE9C98F)),
     ChatTheme("mono", R.string.theme_mono, Color(0xFF455A64), Color.White, Color(0xFF90A4AE)),
-    // Citrus: orange + lemon on warm cream, lime bubbles for the other side
+    // New themes. Their ids (citrus, valentine, eightball) must also be allowed in the server's theme list.
     ChatTheme("citrus", R.string.theme_citrus, Color(0xFFF6A53A), Color(0xFF3B2410), Color(0xFFF7D84A),
         other = Color(0xFFE6F0BE), onOther = Color(0xFF2F3E14), bg = Color(0xFFFFF8E6), bgDark = Color(0xFF241C0E)),
-    // Valentine: #F84973 + #611738
     ChatTheme("valentine", R.string.theme_valentine, Color(0xFFF84973), Color.White, Color(0xFFF84973),
         other = Color(0xFF611738), onOther = Color.White, bg = Color(0xFFFFF0F4), bgDark = Color(0xFF2A0F1C)),
-    // Eight ball: #CA97E3 + #1A0E5C
     ChatTheme("eightball", R.string.theme_eightball, Color(0xFFCA97E3), Color(0xFF1A0E5C), Color(0xFFCA97E3),
         other = Color(0xFF1A0E5C), onOther = Color.White, bg = Color(0xFFF7EFFC), bgDark = Color(0xFF140B3A)),
 )
@@ -46,4 +62,39 @@ fun durationText(ms: Long): String = when {
     ms % 86_400_000L == 0L -> stringResource(R.string.dur_days, (ms / 86_400_000L).toInt())
     ms % 3_600_000L == 0L -> stringResource(R.string.dur_hours, (ms / 3_600_000L).toInt())
     else -> stringResource(R.string.dur_minutes, (ms / 60_000L).toInt())
+}
+
+/** A tiny chat drawn in the theme's own colours, so you can see the look before you pick it. */
+@Composable
+fun ThemePreview(th: ChatTheme, selected: Boolean, modifier: Modifier = Modifier) {
+    val scheme = MaterialTheme.colorScheme
+    val dark = scheme.background.luminance() < 0.5f
+    val page = (if (dark) th.bgDark else th.bg) ?: scheme.background
+    val mine = th.mine ?: scheme.primary
+    val mineBrush = Brush.linearGradient(
+        listOf(mine, if (th.mine == null) lerp(mine, scheme.tertiary, 0.55f) else lerp(mine, Color.Black, 0.18f)),
+    )
+    val shape = RoundedCornerShape(14.dp)
+    Box(
+        modifier
+            .clip(shape)
+            .background(page)
+            .then(th.tint?.let { t -> Modifier.background(Brush.verticalGradient(listOf(t.copy(alpha = 0.28f), Color.Transparent))) } ?: Modifier)
+            .border(if (selected) 2.dp else 1.dp, if (selected) scheme.primary else scheme.outlineVariant, shape),
+    ) {
+        Column(Modifier.fillMaxSize().padding(8.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Box(
+                Modifier.fillMaxWidth(0.55f).height(13.dp).clip(RoundedCornerShape(7.dp))
+                    .background(th.other ?: scheme.surfaceContainerHigh).align(Alignment.Start),
+            )
+            Box(
+                Modifier.fillMaxWidth(0.7f).height(13.dp).clip(RoundedCornerShape(7.dp))
+                    .background(mineBrush).align(Alignment.End),
+            )
+            Box(
+                Modifier.fillMaxWidth(0.4f).height(13.dp).clip(RoundedCornerShape(7.dp))
+                    .background(th.other ?: scheme.surfaceContainerHigh).align(Alignment.Start),
+            )
+        }
+    }
 }
