@@ -14,6 +14,12 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.res.imageResource
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import kotlin.math.roundToInt
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -67,17 +73,7 @@ private val EightArt = listOf(
     Deco(K_HEART_LINE, 0.70f, 0.78f, 50f, -16f), Deco(K_BALL, 0.90f, 0.88f, 42f, -6f), Deco(K_HEART_LINE, 0.40f, 0.90f, 40f, 8f, true),
 )
 
-private val CitrusArt = listOf(
-    Deco(K_ORANGE, 0.12f, 0.06f, 50f, -8f), Deco(K_ORANGE_SLICE, 0.58f, 0.05f, 48f), Deco(K_SPARK, 0.85f, 0.08f, 18f),
-    Deco(K_LEMON, 0.88f, 0.20f, 52f, 18f), Deco(K_FLOWER, 0.30f, 0.18f, 34f, 10f), Deco(K_LIME_SLICE, 0.10f, 0.30f, 44f),
-    Deco(K_HEART, 0.52f, 0.28f, 18f, -10f, true), Deco(K_LEMON_SLICE, 0.72f, 0.38f, 46f), Deco(K_SPARK, 0.30f, 0.40f, 16f),
-    Deco(K_ORANGE, 0.90f, 0.55f, 44f, 10f), Deco(K_FLOWER, 0.08f, 0.52f, 28f, -20f), Deco(K_ORANGE_SLICE, 0.40f, 0.56f, 42f),
-    Deco(K_SPARK, 0.65f, 0.62f, 14f), Deco(K_LEMON, 0.15f, 0.72f, 50f, -14f), Deco(K_LIME_SLICE, 0.62f, 0.76f, 46f, 10f),
-    Deco(K_HEART, 0.88f, 0.80f, 18f, 8f, true), Deco(K_ORANGE, 0.40f, 0.88f, 48f, 8f), Deco(K_FLOWER, 0.84f, 0.92f, 30f),
-    Deco(K_DOT, 0.50f, 0.12f, 7f), Deco(K_DOT, 0.22f, 0.62f, 6f, 0f, true), Deco(K_DOT, 0.78f, 0.68f, 7f),
-)
-
-private fun heartPath(s: Float): Path = Path().apply {
+internal fun heartPath(s: Float): Path = Path().apply {
     moveTo(0f, 0.45f * s)
     cubicTo(-0.55f * s, 0.05f * s, -0.5f * s, -0.45f * s, -0.25f * s, -0.45f * s)
     cubicTo(-0.1f * s, -0.45f * s, 0f, -0.35f * s, 0f, -0.25f * s)
@@ -135,7 +131,6 @@ internal fun DrawScope.drawThemeArt(art: String, dark: Boolean, measurer: TextMe
     val list = when (art) {
         "valentine" -> ValentineArt
         "eightball" -> EightArt
-        "citrus" -> CitrusArt
         else -> return
     }
     val unit = density * scale
@@ -213,10 +208,44 @@ internal fun DrawScope.drawThemeArt(art: String, dark: Boolean, measurer: TextMe
     }
 }
 
+/** Draws a picture so that it covers the whole area (cropped at the sides, never stretched), lined up with the top. */
+private fun DrawScope.drawCover(img: ImageBitmap) {
+    val w = size.width
+    val h = size.height
+    if (w <= 0f || h <= 0f) return
+    val ratio = w / h
+    val imgRatio = img.width.toFloat() / img.height.toFloat()
+    val srcW: Int
+    val srcH: Int
+    val srcX: Int
+    if (ratio < imgRatio) {
+        srcH = img.height
+        srcW = (img.height * ratio).roundToInt().coerceIn(1, img.width)
+        srcX = (img.width - srcW) / 2
+    } else {
+        srcW = img.width
+        srcH = (img.width / ratio).roundToInt().coerceIn(1, img.height)
+        srcX = 0
+    }
+    drawImage(
+        img, srcOffset = IntOffset(srcX, 0), srcSize = IntSize(srcW, srcH),
+        dstOffset = IntOffset.Zero, dstSize = IntSize(w.roundToInt(), h.roundToInt()), filterQuality = FilterQuality.Medium,
+    )
+}
+
+/** Citrus is the picture itself: one version for light mode (cream) and one for dark mode. */
+@Composable
+private fun Modifier.citrusPicture(): Modifier {
+    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val img = ImageBitmap.imageResource(if (dark) R.drawable.theme_citrus_dark else R.drawable.theme_citrus_light)
+    return this.drawBehind { drawCover(img) }
+}
+
 /** Puts a theme's drawings behind a chat. No-op for themes without art. */
 @Composable
 fun Modifier.themeArt(th: ChatTheme): Modifier {
     val art = th.art ?: return this
+    if (art == "citrus") return this.citrusPicture()
     val ctx = LocalContext.current
     val reduce = remember { Settings.Global.getFloat(ctx.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
@@ -235,6 +264,7 @@ fun Modifier.themeArt(th: ChatTheme): Modifier {
 @Composable
 fun Modifier.themeArtPreview(th: ChatTheme): Modifier {
     val art = th.art ?: return this
+    if (art == "citrus") return this.citrusPicture()
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val measurer = rememberTextMeasurer()
     return this.drawBehind { drawThemeArt(art, dark, measurer, 0f, 0.3f) }

@@ -413,4 +413,7 @@
     <string name="key_prompt_desc">Confirm it is you to sign in with your Kanade Key.</string>
     <string name="chat_today">Today</string>
     <string name="chat_yesterday">Yesterday</string>
+    <string name="cs_typing_bubble">Typing bubble</string>
+    <string name="typing_pill">Round</string>
+    <string name="typing_heart">Heart</string>
 </resources>

@@ -413,4 +413,7 @@
     <string name="key_prompt_desc">أكّد إنك إنت عشان تدخل بـ Kanade Key.</string>
     <string name="chat_today">النهارده</string>
     <string name="chat_yesterday">إمبارح</string>
+    <string name="cs_typing_bubble">فقاعة الكتابة</string>
+    <string name="typing_pill">عادية</string>
+    <string name="typing_heart">قلب</string>
 </resources>

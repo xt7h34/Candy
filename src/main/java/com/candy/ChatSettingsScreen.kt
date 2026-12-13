@@ -82,6 +82,8 @@ fun ChatSettingsScreen(net: Net, hash: String, onBack: () -> Unit, onOpenProfile
     var error by remember { mutableStateOf("") }
     var dialog by remember { mutableStateOf("") }
     var nickDraft by remember { mutableStateOf("") }
+    val ctxTyping = androidx.compose.ui.platform.LocalContext.current
+    var typingShape by remember { mutableStateOf(ChatPrefs.typingShape(ctxTyping, hash)) }
 
     fun apply(st: JSONObject?) {
         if (st == null) return
@@ -152,6 +154,11 @@ fun ChatSettingsScreen(net: Net, hash: String, onBack: () -> Unit, onOpenProfile
         ) { post("/candy/dm/settings", JSONObject().put("mute", !mute)) }
         SettingRow("🎨", stringResource(R.string.cs_theme), stringResource(chatThemeOf(theme).label)) { dialog = "theme" }
         SettingRow(
+            "💬",
+            stringResource(R.string.cs_typing_bubble),
+            stringResource(if (typingShape == "heart") R.string.typing_heart else R.string.typing_pill),
+        ) { dialog = "typing" }
+        SettingRow(
             "⏳",
             stringResource(R.string.cs_disappear),
             if (disappear <= 0L) {
@@ -202,6 +209,38 @@ fun ChatSettingsScreen(net: Net, hash: String, onBack: () -> Unit, onOpenProfile
                             Spacer(Modifier.width(12.dp))
                             Text(stringResource(th.label), Modifier.weight(1f))
                             if (th.id == theme) Text("✓", color = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { dialog = "" }) { Text(stringResource(R.string.close)) } },
+        )
+
+        "typing" -> AlertDialog(
+            onDismissRequest = { dialog = "" },
+            title = { Text(stringResource(R.string.cs_typing_bubble)) },
+            text = {
+                val th = chatThemeOf(theme)
+                val bubble = th.other ?: MaterialTheme.colorScheme.surfaceContainerHigh
+                val dot = th.onOther ?: MaterialTheme.colorScheme.onSurfaceVariant
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for ((key, label) in listOf("pill" to R.string.typing_pill, "heart" to R.string.typing_heart)) {
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(MaterialTheme.shapes.medium)
+                                .clickable {
+                                    ChatPrefs.setTypingShape(ctxTyping, hash, key)
+                                    typingShape = key
+                                    dialog = ""
+                                }
+                                .padding(vertical = 8.dp, horizontal = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            TypingBubbleView(key, bubble, dot, animated = false)
+                            Spacer(Modifier.width(14.dp))
+                            Text(stringResource(label), Modifier.weight(1f))
+                            if (typingShape == key) Text("✓", color = MaterialTheme.colorScheme.primary)
                         }
                     }
                 }

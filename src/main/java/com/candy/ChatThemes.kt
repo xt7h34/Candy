@@ -44,8 +44,9 @@ val ChatThemes = listOf(
     ChatTheme("gold", R.string.theme_gold, Color(0xFFB8860B), Color.White, Color(0xFFE9C98F)),
     ChatTheme("mono", R.string.theme_mono, Color(0xFF455A64), Color.White, Color(0xFF90A4AE)),
     // New themes. Their ids (citrus, valentine, eightball) must also be allowed in the server's theme list.
-    ChatTheme("citrus", R.string.theme_citrus, Color(0xFFF6A53A), Color(0xFF3B2410), Color(0xFFF7D84A),
-        other = Color(0xFFE6F0BE), onOther = Color(0xFF2F3E14), bg = Color(0xFFFFF8E6), bgDark = Color(0xFF241C0E), art = "citrus"),
+    ChatTheme("citrus", R.string.theme_citrus, Color(0xFFF6A53A), Color(0xFF3B2410), null, // no tint: the picture is the background
+       
+        other = Color(0xFFE6F0BE), onOther = Color(0xFF2F3E14), bg = Color(0xFFFCF8EC), bgDark = Color(0xFF261D10), art = "citrus"),
     ChatTheme("valentine", R.string.theme_valentine, Color(0xFFF84973), Color.White, Color(0xFFF84973),
         other = Color(0xFF611738), onOther = Color.White, bg = Color(0xFFFFF0F4), bgDark = Color(0xFF2A0F1C), art = "valentine"),
     ChatTheme("eightball", R.string.theme_eightball, Color(0xFFCA97E3), Color(0xFF1A0E5C), Color(0xFFCA97E3),

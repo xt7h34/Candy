@@ -55,6 +55,11 @@ object ChatPrefs {
     fun typingStyle(c: Context): String = if (sp(c).getString("typing", "text") == "bubble") "bubble" else "text"
     fun setTypingStyle(c: Context, v: String) = sp(c).edit().putString("typing", v).apply()
 
+    /** The shape of the "typing" bubble in one chat: "pill" (the default) or "heart". Each chat can have its own; kept on this phone. */
+    fun typingShape(c: Context, hash: String): String =
+        if (sp(c).getString("typing_shape_" + bareHash(hash), "pill") == "heart") "heart" else "pill"
+    fun setTypingShape(c: Context, hash: String, v: String) = sp(c).edit().putString("typing_shape_" + bareHash(hash), v).apply()
+
     /** The little taps the app gives (on a like, a tab, a send...). On by default. */
     fun haptics(c: Context): Boolean = sp(c).getBoolean("haptics", true)
     fun setHaptics(c: Context, on: Boolean) = sp(c).edit().putBoolean("haptics", on).apply()

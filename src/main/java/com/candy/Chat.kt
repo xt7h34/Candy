@@ -1166,6 +1166,7 @@ fun ChatScreen(
         }
     }
 
+    var confirmFlow by remember { mutableStateOf(false) }
     val shownName = nickname.ifBlank { peerName.ifBlank { peerHash } }
     val theme = chatThemeOf(themeId)
 
@@ -1263,6 +1264,12 @@ fun ChatScreen(
                         }
                     }
                 }
+                if (flow == null) {
+                    Box(
+                        Modifier.size(40.dp).clip(CircleShape).clickable { confirmFlow = true },
+                        contentAlignment = Alignment.Center,
+                    ) { Text(ChatPrefs.flowEmoji(ctx), style = MaterialTheme.typography.titleMedium) }
+                }
                 AppIconButton(Icons.Rounded.Search, null, { searching = true })
             }
             Box(Modifier.fillMaxWidth().height(1.dp).background(CandyBrand.hairline()))
@@ -1315,7 +1322,8 @@ fun ChatScreen(
         }
 
         val f = flow
-        CandyCard(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+        // no more "Start a Flow" strip over the chat: starting one is the flame in the top bar
+        if (f != null) CandyCard(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
             Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (f == null) {
                     TextButton(onClick = { flowAction("/candy/flow/request") }) {
@@ -1591,7 +1599,15 @@ fun ChatScreen(
                 }
             }
             if (peerTyping && typingStyle == "bubble") {
-                item { TypingBubble() }
+                item {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Start) {
+                        TypingBubbleView(
+                            shape = ChatPrefs.typingShape(ctx, peerHash),
+                            bubble = theme.other ?: MaterialTheme.colorScheme.surfaceContainerHigh,
+                            dot = theme.onOther ?: MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
             }
         }
 
@@ -1698,42 +1714,47 @@ fun ChatScreen(
                     }
                 }
                 Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val barColor = theme.other ?: MaterialTheme.colorScheme.surfaceContainerHigh
+                    val onBar = theme.onOther ?: MaterialTheme.colorScheme.onSurface
+                    val onBarMuted = (theme.onOther ?: MaterialTheme.colorScheme.onSurfaceVariant).copy(alpha = 0.72f)
+                    val accent = theme.mine ?: MaterialTheme.colorScheme.primary
+                    val onAccent = theme.onMine ?: MaterialTheme.colorScheme.onPrimary
                     Surface(
                         shape = MaterialTheme.shapes.extraLarge,
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        color = barColor,
                         modifier = Modifier.weight(1f),
                     ) {
                         Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                            AppIconButton(Icons.Rounded.EmojiEmotions, null, { showStickers = true }, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            AppIconButton(Icons.Rounded.EmojiEmotions, null, { showStickers = true }, tint = onBarMuted)
                             Box(Modifier.weight(1f).padding(vertical = 10.dp)) {
                                 if (input.isEmpty()) {
-                                    Text(stringResource(R.string.chat_hint), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(stringResource(R.string.chat_hint), color = onBarMuted)
                                 }
                                 BasicTextField(
                                     value = input,
                                     onValueChange = { input = it.take(1000) },
-                                    textStyle = LocalTextStyle.current.copy(color = MaterialTheme.colorScheme.onSurface),
-                                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                    textStyle = LocalTextStyle.current.copy(color = onBar),
+                                    cursorBrush = SolidColor(accent),
                                     maxLines = 4,
                                     modifier = Modifier.fillMaxWidth(),
                                 )
                             }
-                            AppIconButton(Icons.Rounded.Image, null, { pickImage.launch("image/*") }, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                            AppIconButton(Icons.Rounded.PhotoCamera, null, { onFlare(peerHash) }, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            AppIconButton(Icons.Rounded.Image, null, { pickImage.launch("image/*") }, tint = onBarMuted)
+                            AppIconButton(Icons.Rounded.PhotoCamera, null, { onFlare(peerHash) }, tint = onBarMuted)
                         }
                     }
                     val canPost = !busy && (input.isNotBlank() || pendingImage != null)
                     val showMic = input.isBlank() && editing == null && pendingImage == null
                     Surface(
                         shape = CircleShape,
-                        color = if (canPost || showMic) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
+                        color = if (canPost || showMic) accent else barColor,
                         modifier = Modifier.size(48.dp).clickable(enabled = canPost || (showMic && !busy)) { if (showMic) onMicClick() else send() },
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 if (showMic) Icons.Rounded.Mic else Icons.AutoMirrored.Rounded.Send,
                                 contentDescription = null,
-                                tint = if (canPost || showMic) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                tint = if (canPost || showMic) onAccent else onBarMuted,
                             )
                         }
                     }
@@ -1741,6 +1762,16 @@ fun ChatScreen(
                 }
             }
         }
+    }
+
+    if (confirmFlow) {
+        AlertDialog(
+            onDismissRequest = { confirmFlow = false },
+            title = { Text(ChatPrefs.flowEmoji(ctx) + " " + stringResource(R.string.flow_start)) },
+            text = { Text(stringResource(R.string.flow_hint)) },
+            confirmButton = { TextButton(onClick = { confirmFlow = false; flowAction("/candy/flow/request") }) { Text(stringResource(R.string.flow_start)) } },
+            dismissButton = { TextButton(onClick = { confirmFlow = false }) { Text(stringResource(R.string.cancel)) } },
+        )
     }
 
     if (showStickers) {
@@ -1831,31 +1862,6 @@ fun ChatScreen(
                     Spacer(Modifier.width(Space.sm))
                     Text(stringResource(R.string.msg_action_forward))
                 }
-            }
-        }
-    }
-}
-
-/** Three dots that fade in turn, at the end of the chat while the other person writes. */
-@Composable
-private fun TypingBubble() {
-    val transition = rememberInfiniteTransition(label = "typing")
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Start) {
-        Row(
-            Modifier
-                .clip(MaterialTheme.shapes.medium)
-                .background(MaterialTheme.colorScheme.surfaceVariant)
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-        ) {
-            for (i in 0 until 3) {
-                val a by transition.animateFloat(
-                    initialValue = 0.25f,
-                    targetValue = 1f,
-                    animationSpec = infiniteRepeatable(tween(500), RepeatMode.Reverse, StartOffset(i * 160)),
-                    label = "dot$i",
-                )
-                Box(Modifier.size(8.dp).alpha(a).background(MaterialTheme.colorScheme.onSurfaceVariant, CircleShape))
             }
         }
     }
