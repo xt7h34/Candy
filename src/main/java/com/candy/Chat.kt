@@ -1176,6 +1176,7 @@ fun ChatScreen(
                 (if (MaterialTheme.colorScheme.background.luminance() < 0.5f) theme.bgDark else theme.bg)
                     ?.let { Modifier.background(it) } ?: Modifier,
             )
+            .themeArt(theme)
             .then(
                 if (theme.tint != null) {
                     Modifier.background(Brush.verticalGradient(listOf(theme.tint.copy(alpha = 0.28f), Color.Transparent)))

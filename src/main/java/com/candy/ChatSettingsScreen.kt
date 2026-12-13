@@ -198,7 +198,7 @@ fun ChatSettingsScreen(net: Net, hash: String, onBack: () -> Unit, onOpenProfile
                                 .padding(vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            ThemePreview(th, th.id == theme, Modifier.width(92.dp).height(64.dp))
+                            ThemePreview(th, th.id == theme, Modifier.width(104.dp).height(72.dp))
                             Spacer(Modifier.width(12.dp))
                             Text(stringResource(th.label), Modifier.weight(1f))
                             if (th.id == theme) Text("✓", color = MaterialTheme.colorScheme.primary)

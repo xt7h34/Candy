@@ -30,6 +30,8 @@ class ChatTheme(
     val id: String, val label: Int, val mine: Color?, val onMine: Color?, val tint: Color?,
     /** Optional: the other person's bubble + its text, and the page colour (light / dark mode). */
     val other: Color? = null, val onOther: Color? = null, val bg: Color? = null, val bgDark: Color? = null,
+    /** Which drawings float behind the chat (see ThemeArt.kt): "citrus", "valentine", "eightball" or null. */
+    val art: String? = null,
 )
 
 val ChatThemes = listOf(
@@ -43,11 +45,11 @@ val ChatThemes = listOf(
     ChatTheme("mono", R.string.theme_mono, Color(0xFF455A64), Color.White, Color(0xFF90A4AE)),
     // New themes. Their ids (citrus, valentine, eightball) must also be allowed in the server's theme list.
     ChatTheme("citrus", R.string.theme_citrus, Color(0xFFF6A53A), Color(0xFF3B2410), Color(0xFFF7D84A),
-        other = Color(0xFFE6F0BE), onOther = Color(0xFF2F3E14), bg = Color(0xFFFFF8E6), bgDark = Color(0xFF241C0E)),
+        other = Color(0xFFE6F0BE), onOther = Color(0xFF2F3E14), bg = Color(0xFFFFF8E6), bgDark = Color(0xFF241C0E), art = "citrus"),
     ChatTheme("valentine", R.string.theme_valentine, Color(0xFFF84973), Color.White, Color(0xFFF84973),
-        other = Color(0xFF611738), onOther = Color.White, bg = Color(0xFFFFF0F4), bgDark = Color(0xFF2A0F1C)),
+        other = Color(0xFF611738), onOther = Color.White, bg = Color(0xFFFFF0F4), bgDark = Color(0xFF2A0F1C), art = "valentine"),
     ChatTheme("eightball", R.string.theme_eightball, Color(0xFFCA97E3), Color(0xFF1A0E5C), Color(0xFFCA97E3),
-        other = Color(0xFF1A0E5C), onOther = Color.White, bg = Color(0xFFF7EFFC), bgDark = Color(0xFF140B3A)),
+        other = Color(0xFF1A0E5C), onOther = Color.White, bg = Color(0xFFF7EFFC), bgDark = Color(0xFF140B3A), art = "eightball"),
 )
 
 fun chatThemeOf(id: String): ChatTheme = ChatThemes.firstOrNull { it.id == id } ?: ChatThemes[0]
@@ -79,6 +81,7 @@ fun ThemePreview(th: ChatTheme, selected: Boolean, modifier: Modifier = Modifier
         modifier
             .clip(shape)
             .background(page)
+            .themeArtPreview(th)
             .then(th.tint?.let { t -> Modifier.background(Brush.verticalGradient(listOf(t.copy(alpha = 0.28f), Color.Transparent))) } ?: Modifier)
             .border(if (selected) 2.dp else 1.dp, if (selected) scheme.primary else scheme.outlineVariant, shape),
     ) {
