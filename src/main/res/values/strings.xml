@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Candy</string>
-    <string name="auth_intro">Candy uses your Kanade account. Sign in, or create one: it works in both apps.</string>
+    <string name="app_name">Lollipop</string>
+    <string name="auth_intro">Lollipop uses your Kanade account. Sign in, or create one: it works in both apps.</string>
     <string name="auth_have">I already have an account</string>
     <string name="auth_new">Create a new account</string>
     <string name="auth_ident">Hash, phone number or email</string>
@@ -23,7 +23,7 @@
     <string name="auth_email_code">Email code</string>
     <string name="auth_confirm">Confirm</string>
     <string name="back">Back</string>
-    <string name="err_offline">Candy cannot reach the server right now. Check your connection and try again.</string>
+    <string name="err_offline">Lollipop cannot reach the server right now. Check your connection and try again.</string>
     <string name="err_generic">Something went wrong, try again.</string>
     <string name="refresh">Refresh</string>
     <string name="close">Close</string>
@@ -122,7 +122,7 @@
     <string name="upd_downloading">Downloading... %1$d%%</string>
     <string name="upd_failed">Could not get the update. Check your connection and try again.</string>
     <string name="upd_bad_file">The downloaded file did not pass the safety check, so it was deleted.</string>
-    <string name="upd_allow">Allow Candy to install apps in the screen that just opened, then tap Install again.</string>
+    <string name="upd_allow">Allow Lollipop to install apps in the screen that just opened, then tap Install again.</string>
     <string name="upd_install">Install</string>
     <string name="upd_download">Download and install</string>
     <string name="upd_skip">Skip this version</string>
@@ -136,7 +136,7 @@
     <string name="upd_check">Check for updates</string>
     <string name="upd_auto">Check automatically</string>
     <string name="handoff_signing_in">Signing you in with your Kanade account...</string>
-    <string name="auth_from_kanade">Already use Kanade? Open Candy from the Kanade app and you are in with one tap.</string>
+    <string name="auth_from_kanade">Already use Kanade? Open Lollipop from the Kanade app and you are in with one tap.</string>
     <string name="story_yours">Your story</string>
     <string name="story_new">New stage</string>
     <string name="story_viewers_title">Seen by</string>
@@ -287,6 +287,9 @@
     <string name="theme_violet">Violet</string>
     <string name="theme_gold">Gold</string>
     <string name="theme_mono">Slate</string>
+    <string name="theme_citrus">Citrus</string>
+    <string name="theme_valentine">Valentine</string>
+    <string name="theme_eightball">Eight Ball</string>
     <string name="dur_1h">1 hour</string>
     <string name="dur_24h">24 hours</string>
     <string name="dur_7d">7 days</string>
@@ -352,7 +355,7 @@
     <string name="msg_seen_place_list">In the chat list (end of the row)</string>
     <string name="msg_seen_place_chat">Inside the chat (under the message)</string>
     <string name="push_test_title">Notifications work ✅</string>
-    <string name="push_test_text">This is a test notification from Candy</string>
+    <string name="push_test_text">This is a test notification from Lollipop</string>
     <string name="msg_push_blocked">Notifications for the app are off in the phone settings</string>
     <string name="msg_push_open_settings">Open notification settings</string>
     <string name="msg_push_test">Test notification</string>

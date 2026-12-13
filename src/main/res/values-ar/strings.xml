@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">كاندي</string>
-    <string name="auth_intro">كاندي بتشتغل بحساب كندا. ادخل أو اعمل حساب جديد، وهيشتغل في التطبيقين.</string>
+    <string name="app_name">Lollipop</string>
+    <string name="auth_intro">Lollipop بتشتغل بحساب كندا. ادخل أو اعمل حساب جديد، وهيشتغل في التطبيقين.</string>
     <string name="auth_have">عندي حساب</string>
     <string name="auth_new">إنشاء حساب جديد</string>
     <string name="auth_ident">الهاش أو الرقم أو الإيميل</string>
@@ -122,7 +122,7 @@
     <string name="upd_downloading">بنحمّل... %1$d%%</string>
     <string name="upd_failed">مقدرتش أجيب التحديث. اتأكد من النت وجرّب تاني.</string>
     <string name="upd_bad_file">الملف اللي اتنزّل ماعدّاش فحص الأمان فاتمسح.</string>
-    <string name="upd_allow">اسمح لكاندي بتثبيت التطبيقات في الشاشة اللي اتفتحت، وبعدين دوس تثبيت تاني.</string>
+    <string name="upd_allow">اسمح لـ Lollipop بتثبيت التطبيقات في الشاشة اللي اتفتحت، وبعدين دوس تثبيت تاني.</string>
     <string name="upd_install">تثبيت</string>
     <string name="upd_download">نزّل وثبّت</string>
     <string name="upd_skip">تخطي النسخة دي</string>
@@ -136,7 +136,7 @@
     <string name="upd_check">دوّر على تحديث</string>
     <string name="upd_auto">فحص تلقائي</string>
     <string name="handoff_signing_in">بنسجّل دخولك بحساب كندا...</string>
-    <string name="auth_from_kanade">بتستخدم كندا؟ افتح كاندي من تطبيق كندا وهتدخل بضغطة واحدة.</string>
+    <string name="auth_from_kanade">بتستخدم كندا؟ افتح Lollipop من تطبيق كندا وهتدخل بضغطة واحدة.</string>
     <string name="story_yours">قصتك</string>
     <string name="story_new">ستيج جديد</string>
     <string name="story_viewers_title">اللي شافوها</string>
@@ -287,6 +287,9 @@
     <string name="theme_violet">بنفسجي</string>
     <string name="theme_gold">دهبي</string>
     <string name="theme_mono">رمادي</string>
+    <string name="theme_citrus">سيترس</string>
+    <string name="theme_valentine">فالنتاين</string>
+    <string name="theme_eightball">إيت بول</string>
     <string name="dur_1h">ساعة</string>
     <string name="dur_24h">24 ساعة</string>
     <string name="dur_7d">7 أيام</string>
@@ -352,7 +355,7 @@
     <string name="msg_seen_place_list">في قايمة المحادثات (آخر السطر)</string>
     <string name="msg_seen_place_chat">جوا المحادثة (تحت الرسالة)</string>
     <string name="push_test_title">الإشعارات شغالة ✅</string>
-    <string name="push_test_text">ده إشعار تجريبي من كاندي</string>
+    <string name="push_test_text">ده إشعار تجريبي من Lollipop</string>
     <string name="msg_push_blocked">إشعارات التطبيق مقفولة من إعدادات الموبايل</string>
     <string name="msg_push_open_settings">افتح إعدادات الإشعارات</string>
     <string name="msg_push_test">إشعار تجريبي</string>

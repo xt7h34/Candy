@@ -131,6 +131,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -1172,6 +1173,10 @@ fun ChatScreen(
         Modifier
             .fillMaxSize()
             .then(
+                (if (MaterialTheme.colorScheme.background.luminance() < 0.5f) theme.bgDark else theme.bg)
+                    ?.let { Modifier.background(it) } ?: Modifier,
+            )
+            .then(
                 if (theme.tint != null) {
                     Modifier.background(Brush.verticalGradient(listOf(theme.tint.copy(alpha = 0.28f), Color.Transparent)))
                 } else {
@@ -1455,11 +1460,11 @@ fun ChatScreen(
                                     .widthIn(max = 280.dp)
                                     .clip(bubbleShape)
                                     .combinedClickable(onClick = {}, onLongClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); selected = m })
-                                    .then(if (m.mine) Modifier.background(mineBrush) else Modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh))
+                                    .then(if (m.mine) Modifier.background(mineBrush) else Modifier.background(theme.other ?: MaterialTheme.colorScheme.surfaceContainerHigh))
                                     .padding(horizontal = 14.dp, vertical = 9.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
-                                val textColor = if (m.mine) (theme.onMine ?: MaterialTheme.colorScheme.onPrimary) else MaterialTheme.colorScheme.onSurface
+                                val textColor = if (m.mine) (theme.onMine ?: MaterialTheme.colorScheme.onPrimary) else (theme.onOther ?: MaterialTheme.colorScheme.onSurface)
                                 if (m.forwarded) ForwardedLabel(textColor.copy(alpha = 0.8f))
                                 if (m.replyN > 0) QuoteBlock(m, quoteWho, textColor)
                                 val loopId = m.loopId
