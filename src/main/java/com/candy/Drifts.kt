@@ -166,8 +166,8 @@ private fun DrawScope.pixelBox(color: Color, x: Float, y: Float, w: Float, h: Fl
 }
 
 /** Space around the content so it sits inside each shape (and away from its tail, ears, crown...). */
-private fun shapePad(shape: String, tail: Boolean = true): PaddingValues = when (shape) {
-    "thought" -> PaddingValues(start = 16.dp, end = 16.dp, top = 11.dp, bottom = if (tail) 25.dp else 11.dp)
+private fun shapePad(shape: String, tail: Boolean = true, tailUp: Boolean = false): PaddingValues = when (shape) {
+    "thought" -> PaddingValues(start = 16.dp, end = 16.dp, top = if (tail && tailUp) 25.dp else 11.dp, bottom = if (tail && !tailUp) 25.dp else 11.dp)
     "speech" -> PaddingValues(start = 16.dp, end = 16.dp, top = 11.dp, bottom = if (tail) 21.dp else 11.dp)
     "blob" -> PaddingValues(start = 18.dp, end = 18.dp, top = 19.dp, bottom = if (tail) 21.dp else 12.dp)
     "pixel" -> PaddingValues(start = 16.dp, end = 16.dp, top = 11.dp, bottom = if (tail) 21.dp else 11.dp)
@@ -181,7 +181,7 @@ private fun shapePad(shape: String, tail: Boolean = true): PaddingValues = when 
 }
 
 /** [tail] false = no little circles / pointer: for a drift that sits right on top of another one. */
-private fun DrawScope.drawDriftShape(shape: String, fill: Color, accent: Color, tail: Boolean = true) {
+private fun DrawScope.drawDriftShape(shape: String, fill: Color, accent: Color, tail: Boolean = true, tailUp: Boolean = false) {
     val u = density
     val w = size.width
     val h = size.height
@@ -289,11 +289,18 @@ private fun DrawScope.drawDriftShape(shape: String, fill: Color, accent: Color, 
             drawPath(sparkPath(14 * u, h - 8 * u, 5 * u), accent)
         }
         else -> {   // "thought": the profile's bubble, with its two little circles
-            val bh = if (tail) h - 14 * u else h
-            drawRoundRect(fill, Offset.Zero, Size(w, bh), CornerRadius(18 * u))
-            if (tail) {
-                drawCircle(fill, 5.5f * u, Offset(w * 0.2f, bh + 2 * u))
-                drawCircle(fill, 2.8f * u, Offset(w * 0.2f + 4 * u, bh + 10.5f * u))
+            if (tail && tailUp) {
+                // the little circles on top, pointing up at the photo in the chat's header
+                drawRoundRect(fill, Offset(0f, 14 * u), Size(w, h - 14 * u), CornerRadius(18 * u))
+                drawCircle(fill, 5.5f * u, Offset(w * 0.12f, 12 * u))
+                drawCircle(fill, 2.8f * u, Offset(w * 0.12f - 4 * u, 3.5f * u))
+            } else {
+                val bh = if (tail) h - 14 * u else h
+                drawRoundRect(fill, Offset.Zero, Size(w, bh), CornerRadius(18 * u))
+                if (tail) {
+                    drawCircle(fill, 5.5f * u, Offset(w * 0.2f, bh + 2 * u))
+                    drawCircle(fill, 2.8f * u, Offset(w * 0.2f + 4 * u, bh + 10.5f * u))
+                }
             }
         }
     }
@@ -314,6 +321,7 @@ fun DriftFace(
     editor: (@Composable (Color, TextStyle) -> Unit)? = null,
     onClick: (() -> Unit)? = null,
     tail: Boolean = true,
+    tailUp: Boolean = false,
 ) {
     val shape = if (style.shape in DRIFT_SHAPES) style.shape else "thought"
     val hasAvatar = driftHasAvatar(shape)
@@ -349,8 +357,8 @@ fun DriftFace(
                 Modifier
                     .then(click)
                     .widthIn(min = if (hasAvatar) 132.dp else 76.dp)
-                    .drawBehind { drawDriftShape(shape, fill, accent, tail) }
-                    .padding(shapePad(shape, tail)),
+                    .drawBehind { drawDriftShape(shape, fill, accent, tail, tailUp) }
+                    .padding(shapePad(shape, tail, tailUp)),
             ) {
                 val body: @Composable () -> Unit = {
                     Column(
@@ -436,20 +444,23 @@ fun DriftStack(
     maxWidth: Dp,
     modifier: Modifier = Modifier,
     bubbleOnly: Boolean = false,
+    tailUp: Boolean = false,
     avatar: @Composable (Dp) -> Unit = {},
     onClick: (Drift) -> Unit,
 ) {
     val none: @Composable (Dp) -> Unit = { }
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         drifts.forEachIndexed { i, d ->
-            val lowest = i == drifts.lastIndex
+            // the one that carries the little circles: the lowest normally, the first when they point up (private chat)
+            val pointer = if (tailUp) i == 0 else i == drifts.lastIndex
             val st = if (bubbleOnly) d.style.asBubble() else d.style
             DriftFace(
                 style = st, text = d.shownText, token = token,
-                modifier = Modifier.widthIn(max = maxWidth).padding(bottom = if (lowest) 0.dp else 3.dp),
-                avatar = if (lowest || st.shape == "star") avatar else none,
+                modifier = Modifier.widthIn(max = maxWidth).padding(bottom = if (i == drifts.lastIndex) 0.dp else 3.dp),
+                avatar = if (pointer || st.shape == "star") avatar else none,
                 onClick = { onClick(d) },
-                tail = lowest,
+                tail = pointer,
+                tailUp = tailUp,
             )
         }
     }
@@ -644,6 +655,7 @@ private fun DriftComposerScreen(net: Net, initial: Drift?, onDismiss: () -> Unit
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
     var hue by remember { mutableStateOf(300f) }
+    var confirmDelete by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
 
     LaunchedEffect(Unit) {
@@ -671,6 +683,17 @@ private fun DriftComposerScreen(net: Net, initial: Drift?, onDismiss: () -> Unit
                 if (audience.isNotEmpty()) body.put("audience", audience)
                 net.post("/candy/drift", body)
             }
+            busy = false
+            if (r.ok) onDone() else error = r.message(ctx)
+        }
+    }
+
+    fun deleteIt() {
+        val target = initial ?: return
+        scope.launch {
+            busy = true
+            error = ""
+            val r = net.post("/candy/drift/delete", JSONObject().put("postedAt", target.postedAt))
             busy = false
             if (r.ok) onDone() else error = r.message(ctx)
         }
@@ -790,11 +813,26 @@ private fun DriftComposerScreen(net: Net, initial: Drift?, onDismiss: () -> Unit
                     }
                     Button(onClick = { share() }, enabled = canShare) { Text(stringResource(R.string.drift_share)) }
                 }
+                if (initial != null) {
+                    Spacer(Modifier.height(8.dp))
+                    TextButton(onClick = { confirmDelete = true }, enabled = !busy) {
+                        Text(stringResource(R.string.drift_delete), color = MaterialTheme.colorScheme.error)
+                    }
+                }
                 Spacer(Modifier.height(24.dp))
             }
         }
     }
 
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text(stringResource(R.string.drift_delete)) },
+            text = { Text(stringResource(R.string.drift_delete_confirm)) },
+            confirmButton = { TextButton(onClick = { confirmDelete = false; deleteIt() }) { Text(stringResource(R.string.drift_delete), color = MaterialTheme.colorScheme.error) } },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(stringResource(R.string.cancel)) } },
+        )
+    }
     if (pickSticker) {
         StickerPicker(net, onPick = { sticker = it; pickSticker = false }, onDismiss = { pickSticker = false })
     }

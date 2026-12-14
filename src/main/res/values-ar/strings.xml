@@ -427,4 +427,6 @@
     <string name="drift_quote_label">دريفت</string>
     <string name="drift_ago_m">%1$d د</string>
     <string name="drift_ago_h">%1$d س</string>
+    <string name="drift_delete">حذف الدريفت</string>
+    <string name="drift_delete_confirm">تحذف الدريفت ده؟ هيختفي عند الكل فوراً.</string>
 </resources>

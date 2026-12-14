@@ -601,6 +601,22 @@ fun ChatScreen(
     var peerVerified by remember { mutableStateOf(false) }
     var peerBadge by remember { mutableStateOf<Badge?>(null) }
     var peerHash by remember { mutableStateOf(hash) }
+    var peerDrifts by remember(hash) { mutableStateOf<List<Drift>>(emptyList()) }
+    var peekVisible by remember(hash) { mutableStateOf(false) }
+    var viewingPeerDrift by remember { mutableStateOf<Drift?>(null) }
+    // their live drift(s) pop up under the header for 10 seconds every time this chat is opened
+    LaunchedEffect(hash) {
+        val r = net.get("/candy/feed")
+        if (r.ok) {
+            val theirs = r.body?.optJSONArray("items").toDrifts().filter { bareHash(it.ownerHash) == bareHash(hash) }.sortedBy { it.postedAt }
+            if (theirs.isNotEmpty()) {
+                peerDrifts = theirs
+                peekVisible = true
+                delay(10_000)
+                peekVisible = false
+            }
+        }
+    }
     var canSend by remember { mutableStateOf(true) }
     var remaining by remember { mutableStateOf<Int?>(null) }
     var flow by remember { mutableStateOf<FlowInfo?>(null) }
@@ -1386,9 +1402,10 @@ fun ChatScreen(
         // my last message the other person has read gets the little eye
         val lastSeenN = if (ChatPrefs.seenPlace(ctx) != "chat") null
         else seenUpTo?.let { up -> messages.lastOrNull { it.mine && !it.deleted && it.sys == null && it.n > 0 && it.n <= up }?.n }
+        Box(Modifier.weight(1f).fillMaxWidth()) {
         LazyColumn(
             state = listState,
-            modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp),
+            modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             itemsIndexed(messages) { i, m ->
@@ -1616,6 +1633,16 @@ fun ChatScreen(
                 }
                 }
             }
+            // the drift of the person I am chatting with, shown for 10 seconds each time I open the chat, tail pointing up at their photo
+            androidx.compose.animation.AnimatedVisibility(
+                visible = peekVisible && peerDrifts.isNotEmpty(),
+                modifier = Modifier.align(Alignment.TopStart).padding(start = 8.dp),
+                enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.slideInVertically { -it / 3 },
+                exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.slideOutVertically { -it / 3 },
+            ) {
+                DriftStack(peerDrifts, net.token, maxWidth = 280.dp, bubbleOnly = true, tailUp = true, onClick = { viewingPeerDrift = it })
+            }
+        }
             if (peerTyping && typingStyle == "bubble") {
                 item {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Start) {
@@ -1781,6 +1808,9 @@ fun ChatScreen(
             }
         }
     }
+
+    val peerToView = viewingPeerDrift
+    if (peerToView != null) DriftViewerSheet(net, peerToView, onDismiss = { viewingPeerDrift = null })
 
     if (confirmFlow) {
         AlertDialog(

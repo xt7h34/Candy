@@ -427,4 +427,6 @@
     <string name="drift_quote_label">Drift</string>
     <string name="drift_ago_m">%1$dm</string>
     <string name="drift_ago_h">%1$dh</string>
+    <string name="drift_delete">Delete drift</string>
+    <string name="drift_delete_confirm">Delete this drift? It disappears for everyone right away.</string>
 </resources>
