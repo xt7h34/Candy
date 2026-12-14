@@ -602,24 +602,27 @@ fun DriftComposer(net: Net, onDismiss: () -> Unit, onPosted: () -> Unit) = Drift
 @Composable
 fun DriftEditor(net: Net, drift: Drift, onDismiss: () -> Unit, onSaved: () -> Unit) = DriftComposerScreen(net, drift, onDismiss, onSaved)
 
+/** A small outlined pill with a coloured icon (or the chosen emoji), like the tools of a note composer. */
 @Composable
-private fun RoundTool(icon: ImageVector, active: Boolean, onClick: () -> Unit, emoji: String = "") {
+private fun ToolPill(icon: ImageVector, tint: Color, active: Boolean, onClick: () -> Unit, emoji: String = "") {
+    val shape = RoundedCornerShape(14.dp)
     Box(
         Modifier
-            .size(54.dp)
-            .clip(RoundedCornerShape(18.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-            .border(if (active) 2.dp else 1.dp, if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(18.dp))
+            .size(width = 50.dp, height = 38.dp)
+            .clip(shape)
+            .background(if (active) tint.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceContainerHigh)
+            .border(if (active) 1.5.dp else 1.dp, if (active) tint else MaterialTheme.colorScheme.outlineVariant, shape)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        if (emoji.isNotEmpty()) {
-            Text(emoji, fontSize = 24.sp)
-        } else {
-            Icon(icon, contentDescription = null, tint = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(26.dp))
-        }
+        if (emoji.isNotEmpty()) Text(emoji, fontSize = 18.sp) else Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
     }
 }
+
+private val TOOL_PINK = Color(0xFFFF4D8D)
+private val TOOL_PURPLE = Color(0xFF8E6BFF)
+private val TOOL_GREEN = Color(0xFF22C55E)
+private val TOOL_AMBER = Color(0xFFFFB020)
 
 @Composable
 private fun DriftComposerScreen(net: Net, initial: Drift?, onDismiss: () -> Unit, onDone: () -> Unit) {
@@ -673,106 +676,106 @@ private fun DriftComposerScreen(net: Net, initial: Drift?, onDismiss: () -> Unit
         }
     }
 
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            // top bar, the part that scrolls, and the bottom bar: one column that keeps clear of the system bars and the keyboard
-            Column(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
-                Box(
-                    Modifier.padding(12.dp).size(44.dp).clip(CircleShape).clickable(onClick = onDismiss),
-                    contentAlignment = Alignment.Center,
-                ) { Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.close), modifier = Modifier.size(28.dp)) }
-
-                Column(
-                    Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Spacer(Modifier.height(28.dp))
-                    DriftFace(
-                        style = style, text = text, token = token, large = true, modifier = Modifier.widthIn(max = 320.dp),
-                        avatar = { s -> if (myHash.isNotEmpty()) Avatar(myHash, token, s, modifier = Modifier.clip(CircleShape)) else Box(Modifier.size(s).clip(CircleShape).background(Color.Gray.copy(alpha = 0.4f))) },
-                        editor = { ink, tstyle ->
-                            BasicTextField(
-                                value = text, onValueChange = { text = it.take(DRIFT_CHARS) },
-                                textStyle = tstyle, cursorBrush = SolidColor(ink),
-                                modifier = Modifier.widthIn(min = 90.dp, max = 260.dp).focusRequester(focus),
-                                decorationBox = { inner ->
-                                    Box(contentAlignment = Alignment.Center) {
-                                        if (text.isEmpty()) Text(stringResource(R.string.drift_write_hint), style = tstyle.copy(color = ink.copy(alpha = 0.55f)))
-                                        inner()
-                                    }
-                                },
-                            )
-                        },
-                    )
-                    if (!driftHasAvatar(shape)) {
-                        Spacer(Modifier.height(4.dp))
-                        Box {
-                            if (myHash.isNotEmpty()) Avatar(myHash, token, 96.dp, modifier = Modifier.clip(CircleShape)) else Box(Modifier.size(96.dp).clip(CircleShape).background(Color.Gray.copy(alpha = 0.4f)))
+            // everything is one column from the top (nothing is pinned to the bottom), so it never hides behind the keyboard or the system bar
+            Column(
+                Modifier.fillMaxSize().statusBarsPadding().verticalScroll(rememberScrollState()),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Box(Modifier.fillMaxWidth()) {
+                    Box(
+                        Modifier.padding(12.dp).size(44.dp).clip(CircleShape).clickable(onClick = onDismiss).align(Alignment.CenterStart),
+                        contentAlignment = Alignment.Center,
+                    ) { Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.close), modifier = Modifier.size(26.dp)) }
+                }
+                Spacer(Modifier.height(8.dp))
+                DriftFace(
+                    style = style, text = text, token = token, large = true, modifier = Modifier.widthIn(max = 320.dp),
+                    avatar = { s -> if (myHash.isNotEmpty()) Avatar(myHash, token, s, modifier = Modifier.clip(CircleShape)) else Box(Modifier.size(s).clip(CircleShape).background(Color.Gray.copy(alpha = 0.4f))) },
+                    editor = { ink, tstyle ->
+                        BasicTextField(
+                            value = text, onValueChange = { text = it.take(DRIFT_CHARS) },
+                            textStyle = tstyle, cursorBrush = SolidColor(ink),
+                            modifier = Modifier.widthIn(min = 90.dp, max = 260.dp).focusRequester(focus),
+                            decorationBox = { inner ->
+                                Box(contentAlignment = Alignment.Center) {
+                                    if (text.isEmpty()) Text(stringResource(R.string.drift_write_hint), style = tstyle.copy(color = ink.copy(alpha = 0.55f)))
+                                    inner()
+                                }
+                            },
+                        )
+                    },
+                )
+                if (!driftHasAvatar(shape)) {
+                    Spacer(Modifier.height(4.dp))
+                    Box {
+                        if (myHash.isNotEmpty()) Avatar(myHash, token, 80.dp, modifier = Modifier.clip(CircleShape)) else Box(Modifier.size(80.dp).clip(CircleShape).background(Color.Gray.copy(alpha = 0.4f)))
+                        Box(
+                            Modifier.align(Alignment.BottomEnd).size(28.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                .clickable { panel = if (panel == "color") "" else "color" },
+                            contentAlignment = Alignment.Center,
+                        ) { Icon(Icons.Rounded.Palette, contentDescription = null, tint = TOOL_PINK, modifier = Modifier.size(16.dp)) }
+                    }
+                }
+                Spacer(Modifier.height(16.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ToolPill(Icons.Rounded.Palette, TOOL_PINK, panel == "color", { panel = if (panel == "color") "" else "color" })
+                    ToolPill(Icons.Rounded.Category, TOOL_PURPLE, panel == "shape", { panel = if (panel == "shape") "" else "shape" })
+                    ToolPill(Icons.Rounded.EmojiEmotions, TOOL_GREEN, sticker.isNotEmpty(), { if (sticker.isNotEmpty()) sticker = "" else pickSticker = true })
+                    ToolPill(Icons.Rounded.Mood, TOOL_AMBER, emoji.isNotEmpty(), { if (emoji.isNotEmpty()) emoji = "" else pickEmoji = true }, emoji)
+                }
+                AnimatedVisibility(panel == "color") {
+                    Column(Modifier.padding(top = 14.dp, start = 20.dp, end = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                             Box(
-                                Modifier.align(Alignment.BottomEnd).size(32.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh).clickable { panel = if (panel == "color") "" else "color" },
+                                Modifier.size(30.dp).clip(CircleShape).border(1.dp, MaterialTheme.colorScheme.outline, CircleShape).clickable { color = null },
                                 contentAlignment = Alignment.Center,
-                            ) { Icon(Icons.Rounded.Palette, contentDescription = null, modifier = Modifier.size(18.dp)) }
-                        }
-                    }
-                    Spacer(Modifier.height(22.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                        RoundTool(Icons.Rounded.Palette, panel == "color", { panel = if (panel == "color") "" else "color" })
-                        RoundTool(Icons.Rounded.Category, panel == "shape", { panel = if (panel == "shape") "" else "shape" })
-                        RoundTool(Icons.Rounded.EmojiEmotions, sticker.isNotEmpty(), { if (sticker.isNotEmpty()) sticker = "" else pickSticker = true })
-                        RoundTool(Icons.Rounded.Mood, emoji.isNotEmpty(), { if (emoji.isNotEmpty()) emoji = "" else pickEmoji = true }, emoji)
-                    }
-                    Spacer(Modifier.height(16.dp))
-                    AnimatedVisibility(panel == "color") {
-                        Column(Modifier.padding(horizontal = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            ) { Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                            for (c in DRIFT_SWATCHES) {
                                 Box(
-                                    Modifier.size(34.dp).clip(CircleShape).border(1.dp, MaterialTheme.colorScheme.outline, CircleShape).clickable { color = null },
-                                    contentAlignment = Alignment.Center,
-                                ) { Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp)) }
-                                for (c in DRIFT_SWATCHES) {
-                                    Box(
-                                        Modifier.size(34.dp).clip(CircleShape).background(Color(0xFF000000.toInt() or c))
-                                            .border(if (color == c) 3.dp else 1.dp, if (color == c) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, CircleShape)
-                                            .clickable { color = c },
+                                    Modifier.size(30.dp).clip(CircleShape).background(Color(0xFF000000.toInt() or c))
+                                        .border(if (color == c) 3.dp else 1.dp, if (color == c) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, CircleShape)
+                                        .clickable { color = c },
+                                )
+                            }
+                        }
+                        Slider(
+                            value = hue, onValueChange = { hue = it; color = Color.hsv(it, 0.5f, 0.95f).toArgb() and 0xFFFFFF },
+                            valueRange = 0f..360f, modifier = Modifier.widthIn(max = 320.dp),
+                        )
+                    }
+                }
+                AnimatedVisibility(panel == "shape") {
+                    Row(Modifier.padding(top = 14.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        for (sh in DRIFT_SHAPES) {
+                            Box(
+                                Modifier
+                                    .size(104.dp, 78.dp)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                                    .border(if (shape == sh) 2.dp else 1.dp, if (shape == sh) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp))
+                                    .clickable { shape = sh },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Box(Modifier.wrapContentSize(unbounded = true).graphicsLayer(scaleX = 0.5f, scaleY = 0.5f)) {
+                                    DriftFace(
+                                        DriftStyle(sh, color), "Aa", token,
+                                        avatar = { s -> Box(Modifier.size(s).clip(CircleShape).background(Color.Gray.copy(alpha = 0.5f))) },
                                     )
                                 }
                             }
-                            Slider(
-                                value = hue, onValueChange = { hue = it; color = Color.hsv(it, 0.5f, 0.95f).toArgb() and 0xFFFFFF },
-                                valueRange = 0f..360f, modifier = Modifier.widthIn(max = 320.dp),
-                            )
                         }
-                    }
-                    AnimatedVisibility(panel == "shape") {
-                        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            for (sh in DRIFT_SHAPES) {
-                                Box(
-                                    Modifier
-                                        .size(112.dp, 84.dp)
-                                        .clip(RoundedCornerShape(16.dp))
-                                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                                        .border(if (shape == sh) 2.dp else 1.dp, if (shape == sh) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp))
-                                        .clickable { shape = sh },
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Box(Modifier.wrapContentSize(unbounded = true).graphicsLayer(scaleX = 0.5f, scaleY = 0.5f)) {
-                                        DriftFace(
-                                            DriftStyle(sh, color), "Aa", token,
-                                            avatar = { s -> Box(Modifier.size(s).clip(CircleShape).background(Color.Gray.copy(alpha = 0.5f))) },
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    if (error.isNotEmpty()) {
-                        Spacer(Modifier.height(8.dp))
-                        ErrorText(error)
                     }
                 }
-
+                if (error.isNotEmpty()) {
+                    Spacer(Modifier.height(8.dp))
+                    ErrorText(error)
+                }
+                Spacer(Modifier.height(20.dp))
+                // who sees it, and the share button: right under the tools, not at the bottom of the screen
                 Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp),
+                    Modifier.fillMaxWidth().padding(horizontal = 20.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
@@ -787,6 +790,7 @@ private fun DriftComposerScreen(net: Net, initial: Drift?, onDismiss: () -> Unit
                     }
                     Button(onClick = { share() }, enabled = canShare) { Text(stringResource(R.string.drift_share)) }
                 }
+                Spacer(Modifier.height(24.dp))
             }
         }
     }
