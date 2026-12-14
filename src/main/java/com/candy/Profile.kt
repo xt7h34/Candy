@@ -24,6 +24,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import android.graphics.Bitmap
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.IntrinsicSize
 import android.net.Uri
 import android.os.Build
 import androidx.compose.foundation.Image
@@ -118,25 +120,40 @@ private fun LoopBackdrop(net: Net, id: String, modifier: Modifier = Modifier) {
     }
 }
 
-/** The speech bubble above your photo: your live drift, or a hint. Tap it to write or change the drift. */
+/**
+ * The speech bubble above your photo: your live drift, or a hint. Tap it to write or change the drift.
+ * A soft rounded bubble (never a pill) with the two little circles of a thought bubble pointing at the photo.
+ */
 @Composable
 private fun DriftBubble(text: String?, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val has = !text.isNullOrBlank()
-    Surface(
-        onClick = onClick,
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        modifier = modifier.widthIn(min = 110.dp, max = 230.dp),
-    ) {
-        Text(
-            if (has) text.orEmpty() else stringResource(R.string.prof_drift_placeholder),
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-            textAlign = TextAlign.Center,
-            maxLines = 4,
-            overflow = TextOverflow.Ellipsis,
-            style = MaterialTheme.typography.bodyMedium,
-            color = if (has) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+    val color = MaterialTheme.colorScheme.surfaceContainerHigh
+    Column(modifier.width(IntrinsicSize.Max).widthIn(min = 120.dp, max = 230.dp)) {
+        Surface(
+            onClick = onClick,
+            shape = RoundedCornerShape(18.dp),
+            color = color,
+            shadowElevation = 3.dp,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp),
+        ) {
+            Box(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), contentAlignment = Alignment.Center) {
+                Text(
+                    if (has) text.orEmpty() else stringResource(R.string.prof_drift_placeholder),
+                    textAlign = TextAlign.Center,
+                    maxLines = 4,
+                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (has) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        // the two circles: a bigger one touching the bubble, a small one further down, towards the photo
+        androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(14.dp)) {
+            val u = density
+            val x = size.width * 0.2f
+            drawCircle(color, 5.5f * u, Offset(x, 1.5f * u))
+            drawCircle(color, 2.8f * u, Offset(x + 4f * u, 10.5f * u))
+        }
     }
 }
 
@@ -649,7 +666,7 @@ fun MeScreen(
                 DriftBubble(
                     text = latestDrift?.text,
                     onClick = { if (latestDrift != null) editingDrift = latestDrift else composing = true },
-                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 54.dp, start = 16.dp, end = 16.dp),
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 66.dp, start = 16.dp, end = 16.dp),
                 )
             }
             Box(Modifier.fillMaxWidth().overlapUp(48.dp), contentAlignment = Alignment.TopCenter) {
