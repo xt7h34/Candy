@@ -1633,16 +1633,6 @@ fun ChatScreen(
                 }
                 }
             }
-            // the drift of the person I am chatting with, shown for 10 seconds each time I open the chat, tail pointing up at their photo
-            androidx.compose.animation.AnimatedVisibility(
-                visible = peekVisible && peerDrifts.isNotEmpty(),
-                modifier = Modifier.align(Alignment.TopStart).padding(start = 8.dp),
-                enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.slideInVertically { -it / 3 },
-                exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.slideOutVertically { -it / 3 },
-            ) {
-                DriftStack(peerDrifts, net.token, maxWidth = 280.dp, bubbleOnly = true, tailUp = true, onClick = { viewingPeerDrift = it })
-            }
-        }
             if (peerTyping && typingStyle == "bubble") {
                 item {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Start) {
@@ -1653,6 +1643,16 @@ fun ChatScreen(
                         )
                     }
                 }
+            }
+        }
+            // the drift of the person I am chatting with, shown for 10 seconds each time I open the chat, tail pointing up at their photo
+            androidx.compose.animation.AnimatedVisibility(
+                visible = peekVisible && peerDrifts.isNotEmpty(),
+                modifier = Modifier.align(Alignment.TopStart).padding(start = 8.dp),
+                enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.slideInVertically { -it / 3 },
+                exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.slideOutVertically { -it / 3 },
+            ) {
+                DriftStack(peerDrifts, net.token, maxWidth = 280.dp, bubbleOnly = true, tailUp = true, onClick = { viewingPeerDrift = it })
             }
         }
 
