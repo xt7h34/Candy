@@ -69,7 +69,6 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
-private const val DRIFT_LIMIT = 210
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -93,7 +92,6 @@ fun FeedScreen(
     var error by remember { mutableStateOf("") }
     var reload by remember { mutableStateOf(0) }
     val haptic = rememberAppHaptic()
-    var composing by remember { mutableStateOf(false) }
     var feedAll by remember { mutableStateOf(ChatPrefs.feedAll(ctx)) }       // everyone's tracks, or only the people you follow
     var scopeMenu by remember { mutableStateOf(false) }
     fun chooseScope(all: Boolean) {
@@ -245,14 +243,6 @@ fun FeedScreen(
             }
             if (stories.isNotEmpty()) item { StoriesRow(net.token, stories, onOpenStory) }
             item { ErrorText(error) { reload++ } }
-            if (drifts.isNotEmpty()) {
-                item { SectionTitle(stringResource(R.string.feed_title)) }
-                item {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(drifts) { DriftChip(it, net.token, onOpen) }
-                    }
-                }
-            }
             items(posts, key = { it.id }) { PostCard(net, it, onOpenPost, onOpen, onOpenComments, onRemoved = { gone -> posts = posts.filter { x -> x.id != gone } }) }
             val more = next
             if (more != null) {
@@ -268,44 +258,6 @@ fun FeedScreen(
         }
     }
 
-    if (composing) {
-        DriftComposer(
-            net = net,
-            onDismiss = { composing = false },
-            onPosted = { composing = false; reload++ },
-        )
-    }
-}
-
-/** A drift as a small card in the strip at the top of the feed. */
-@Composable
-private fun DriftChip(d: Drift, token: String, onOpen: (String) -> Unit) {
-    val ctx = LocalContext.current
-    CandyCard(
-        modifier = Modifier
-            .width(230.dp)
-            .then(if (d.ownerHash.isNotEmpty()) Modifier.clickable { onOpen(d.ownerHash) } else Modifier),
-    ) {
-        Row(Modifier.padding(10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (d.ownerHash.isNotEmpty()) Avatar(d.ownerHash, token, 36.dp)
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    d.ownerName.ifBlank { d.ownerHash },
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    d.text,
-                    style = MaterialTheme.typography.bodySmall,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Muted(timeLeft(ctx, d.expiresAt))
-            }
-        }
-    }
 }
 
 /** One drift. [onOpen] is null when tapping should do nothing (your own drifts). */
@@ -331,115 +283,10 @@ fun DriftCard(d: Drift, token: String, onOpen: ((String) -> Unit)?) {
                     )
                     Muted(d.ownerHash)
                 }
-                Text(d.text, style = MaterialTheme.typography.bodyLarge)
+                Text(d.shownText, style = MaterialTheme.typography.bodyLarge)
                 val bubble = if (d.inBubble) " · " + stringResource(R.string.drift_bubble) else ""
                 Muted(timeLeft(ctx, d.expiresAt) + bubble)
             }
         }
     }
-}
-
-@Composable
-private fun AudienceOption(selected: Boolean, label: String, onClick: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        RadioButton(selected = selected, onClick = onClick)
-        Text(label)
-    }
-}
-
-/** Write a drift and choose who sees it: your followers, or one of your bubbles. */
-/** Change the text of a drift that is still alive; its time and audience stay as they were. */
-@Composable
-fun DriftEditor(net: Net, drift: Drift, onDismiss: () -> Unit, onSaved: () -> Unit) {
-    val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var text by remember { mutableStateOf(drift.text) }
-    var busy by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf("") }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.drift_edit_title)) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Field(stringResource(R.string.prof_drift_hint), text, { text = it.take(DRIFT_LIMIT) }, singleLine = false)
-                Muted(stringResource(R.string.prof_count, text.length, DRIFT_LIMIT))
-                ErrorText(error)
-            }
-        },
-        confirmButton = {
-            TextButton(
-                enabled = !busy && text.isNotBlank() && text.trim() != drift.text,
-                onClick = {
-                    scope.launch {
-                        busy = true
-                        error = ""
-                        val r = net.post("/candy/drift/edit", JSONObject().put("postedAt", drift.postedAt).put("text", text.trim()))
-                        busy = false
-                        if (r.ok) onSaved() else error = r.message(ctx)
-                    }
-                },
-            ) { Text(stringResource(R.string.save)) }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
-    )
-}
-
-@Composable
-fun DriftComposer(net: Net, onDismiss: () -> Unit, onPosted: () -> Unit) {
-    val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var text by remember { mutableStateOf("") }
-    var bubbles by remember { mutableStateOf<List<Bubble>>(emptyList()) }
-    var audience by remember { mutableStateOf("") }   // empty = all my followers, otherwise a bubble name
-    var busy by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf("") }
-
-    LaunchedEffect(Unit) {
-        val r = net.get("/candy/bubbles")
-        if (r.ok) bubbles = r.body?.optJSONArray("bubbles").toBubbles()
-    }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.prof_post_drift)) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Field(
-                    stringResource(R.string.prof_drift_hint), text, { text = it.take(DRIFT_LIMIT) },
-                    singleLine = false,
-                )
-                Muted(stringResource(R.string.prof_count, text.length, DRIFT_LIMIT))
-                SectionTitle(stringResource(R.string.prof_audience))
-                AudienceOption(audience.isEmpty(), stringResource(R.string.prof_audience_all)) { audience = "" }
-                for (b in bubbles) {
-                    AudienceOption(
-                        audience == b.name,
-                        stringResource(R.string.prof_audience_bubble, b.name),
-                    ) { audience = b.name }
-                }
-                ErrorText(error)
-            }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = {
-                    scope.launch {
-                        busy = true
-                        error = ""
-                        val body = JSONObject().put("text", text.trim())
-                        if (audience.isNotEmpty()) body.put("audience", audience)
-                        val r = net.post("/candy/drift", body)
-                        busy = false
-                        if (r.ok) onPosted() else error = r.message(ctx)
-                    }
-                },
-                enabled = !busy && text.isNotBlank(),
-            ) { Text(stringResource(R.string.prof_post)) }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
-    )
 }

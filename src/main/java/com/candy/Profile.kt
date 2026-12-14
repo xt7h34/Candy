@@ -121,40 +121,19 @@ private fun LoopBackdrop(net: Net, id: String, modifier: Modifier = Modifier) {
 }
 
 /**
- * The speech bubble above your photo: your live drift, or a hint. Tap it to write or change the drift.
- * A soft rounded bubble (never a pill) with the two little circles of a thought bubble pointing at the photo.
+ * The bubble above your photo: your live drift in the shape and colour you picked (shapes that hold the photo
+ * become the plain bubble here, because the photo is right below), or a hint. Tap it to write or change the drift.
  */
 @Composable
-private fun DriftBubble(text: String?, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val has = !text.isNullOrBlank()
-    val color = MaterialTheme.colorScheme.surfaceContainerHigh
-    Column(modifier.width(IntrinsicSize.Max).widthIn(min = 120.dp, max = 230.dp)) {
-        Surface(
-            onClick = onClick,
-            shape = RoundedCornerShape(18.dp),
-            color = color,
-            shadowElevation = 3.dp,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp),
-        ) {
-            Box(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), contentAlignment = Alignment.Center) {
-                Text(
-                    if (has) text.orEmpty() else stringResource(R.string.prof_drift_placeholder),
-                    textAlign = TextAlign.Center,
-                    maxLines = 4,
-                    overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = if (has) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-        // the two circles: a bigger one touching the bubble, a small one further down, towards the photo
-        androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(14.dp)) {
-            val u = density
-            val x = size.width * 0.2f
-            drawCircle(color, 5.5f * u, Offset(x, 1.5f * u))
-            drawCircle(color, 2.8f * u, Offset(x + 4f * u, 10.5f * u))
-        }
-    }
+private fun DriftBubble(text: String?, style: DriftStyle, token: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val has = !text.isNullOrBlank() || style.sticker.isNotEmpty()
+    DriftFace(
+        style = if (has) style.asBubble() else DriftStyle(),
+        text = if (has) text.orEmpty() else stringResource(R.string.prof_drift_placeholder),
+        token = token,
+        modifier = modifier.widthIn(min = 120.dp, max = 230.dp),
+        onClick = onClick,
+    )
 }
 
 /** All the loops of one person (an account keeps at most 20, which is three pages). */
@@ -664,7 +643,9 @@ fun MeScreen(
             Box(Modifier.fillMaxWidth()) {
                 LoopsHeader(net, loops, header, scroll) { id -> onOpenLoop(u.hash, id) }
                 DriftBubble(
-                    text = latestDrift?.text,
+                    text = latestDrift?.shownText,
+                    style = latestDrift?.style ?: DriftStyle(),
+                    token = net.token,
                     onClick = { if (latestDrift != null) editingDrift = latestDrift else composing = true },
                     modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 66.dp, start = 16.dp, end = 16.dp),
                 )

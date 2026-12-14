@@ -185,6 +185,7 @@ private data class ChatMsg(
     val hasImage: Boolean = false,
     val imageW: Int = 0,
     val imageH: Int = 0,
+    val driftText: String = "",
 )
 
 /** A pinned message: which one, until when, and whether I pinned it. */
@@ -254,6 +255,7 @@ private fun JSONObject.toChatMsg(): ChatMsg {
         hasImage = optJSONObject("image") != null,
         imageW = optJSONObject("image")?.optInt("w") ?: 0,
         imageH = optJSONObject("image")?.optInt("h") ?: 0,
+        driftText = optJSONObject("drift")?.let { dr -> dr.optString("text").ifBlank { "🖼" } }.orEmpty(),
     )
 }
 
@@ -282,6 +284,10 @@ fun ChatsScreen(
     var composingDrift by remember { mutableStateOf(false) }
     var myDrifts by remember { mutableStateOf<List<Drift>>(emptyList()) }     // my drifts that are still alive
     var editingDrift by remember { mutableStateOf<Drift?>(null) }
+    var otherDrifts by remember { mutableStateOf<List<Drift>>(emptyList()) }  // drifts of the people I follow
+    var viewingDrift by remember { mutableStateOf<Drift?>(null) }
+    var myHash by remember { mutableStateOf("") }
+    var driftSlots by remember { mutableStateOf(1) }                         // 2 with Plus
     var tick by remember { mutableStateOf(0) }
 
     fun parseThreads(arr: org.json.JSONArray?): List<ChatThread> {
@@ -322,12 +328,13 @@ fun ChatsScreen(
 
     PollingEffect(Triple(refreshKey, tick, Events.dmTick), { if (Events.connected) 60_000L else 30_000L }) {
         // the lists are independent, so they are asked for together instead of one after the other
-        val (r, f, fl, me) = coroutineScope {
+        val (r, f, fl, me, fd) = coroutineScope {
             val a = async { net.get("/candy/dm/inbox") }
             val b = async { net.get("/candy/flows") }
             val c = async { net.get("/candy/flares") }
             val d = async { net.get("/candy/me") }
-            listOf(a.await(), b.await(), c.await(), d.await())
+            val e = async { net.get("/candy/feed") }
+            listOf(a.await(), b.await(), c.await(), d.await(), e.await())
         }
         loading = false
         if (r.ok) {
@@ -338,7 +345,12 @@ fun ChatsScreen(
         }
         if (f.ok) flows = f.body?.optJSONArray("flows").toFlows()
         if (fl.ok) flareFriends = fl.body?.optJSONArray("friends").toFlareFriends()
-        if (me.ok) myDrifts = me.body?.optJSONArray("drifts").toDrifts()
+        if (me.ok) {
+            myDrifts = me.body?.optJSONArray("drifts").toDrifts()
+            myHash = me.body?.optString("hash").orEmpty()
+            driftSlots = me.body?.optInt("driftSlots", 1) ?: 1
+        }
+        if (fd.ok) otherDrifts = fd.body?.optJSONArray("items").toDrifts()
     }
 
     fun answer(path: String, hash: String) {
@@ -358,6 +370,8 @@ fun ChatsScreen(
             },
         )
     }
+    val toView = viewingDrift
+    if (toView != null) DriftViewerSheet(net, toView, onDismiss = { viewingDrift = null })
     val toEdit = editingDrift
     if (toEdit != null) {
         DriftEditor(
@@ -378,23 +392,15 @@ fun ChatsScreen(
     ) {
         // Candy (the AI) is always the first row
         item(key = "candy-ai") { CandyAiRow(net, refreshKey, onOpenAi) }
-        // my drifts that are alive (tap Edit to change the text) and a new drift, right above the chats
-        item {
-            Column(Modifier.fillMaxWidth().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (d in myDrifts) {
-                    OutlinedCard(Modifier.fillMaxWidth()) {
-                        Row(Modifier.padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text("💭 " + d.text, Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            TextButton(onClick = { editingDrift = d }) { Text(stringResource(R.string.drift_edit)) }
-                        }
-                    }
-                }
-                FilledTonalButton(onClick = { composingDrift = true }, modifier = Modifier.fillMaxWidth()) {
-                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(20.dp))
-                    Spacer(Modifier.width(Space.sm))
-                    Text(stringResource(R.string.feed_new))
-                }
-            }
+        // drifts: mine first (or an empty one to start writing), then the people I follow
+        item(key = "drifts") {
+            DriftsStrip(
+                net = net, myHash = myHash, mine = myDrifts, others = otherDrifts, slots = driftSlots,
+                onCompose = { composingDrift = true },
+                onEditMine = { editingDrift = it },
+                onOpenOther = { viewingDrift = it },
+                onOpenChat = onOpenChat,
+            )
         }
         item { ErrorText(error) { tick++ } }
 
@@ -538,6 +544,17 @@ fun ChatsScreen(
             }
         }
         item { Column(Modifier.padding(bottom = 16.dp)) {} }
+    }
+}
+
+/** The drift this message answers, shown above it like a quote. */
+@Composable
+private fun DriftQuote(text: String, textColor: Color) {
+    Box(Modifier.clip(MaterialTheme.shapes.extraSmall).background(Color(0x22000000)).padding(6.dp)) {
+        Column {
+            Text("💭 " + stringResource(R.string.drift_quote_label), color = textColor, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+            Text(text, color = textColor, style = MaterialTheme.typography.labelSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
     }
 }
 
@@ -1476,6 +1493,7 @@ fun ChatScreen(
                                 val textColor = if (m.mine) (theme.onMine ?: MaterialTheme.colorScheme.onPrimary) else (theme.onOther ?: MaterialTheme.colorScheme.onSurface)
                                 if (m.forwarded) ForwardedLabel(textColor.copy(alpha = 0.8f))
                                 if (m.replyN > 0) QuoteBlock(m, quoteWho, textColor)
+                                if (m.driftText.isNotEmpty()) DriftQuote(m.driftText, textColor)
                                 val loopId = m.loopId
                                 if (loopId != null) {
                                     if (m.loopGone) {

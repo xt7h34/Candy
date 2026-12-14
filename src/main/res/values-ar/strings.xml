@@ -416,4 +416,15 @@
     <string name="cs_typing_bubble">فقاعة الكتابة</string>
     <string name="typing_pill">عادية</string>
     <string name="typing_heart">قلب</string>
+    <string name="drift_you">دريفتك</string>
+    <string name="drift_placeholder_me">شارك فكرة…</string>
+    <string name="drift_write_hint">شارك فكرة…</string>
+    <string name="drift_share">شارك</string>
+    <string name="drift_send">إرسال</string>
+    <string name="drift_sent">اتبعت</string>
+    <string name="drift_reply_to">رد على %1$s</string>
+    <string name="drift_emoji_title">اختار إيموجي</string>
+    <string name="drift_quote_label">دريفت</string>
+    <string name="drift_ago_m">%1$d د</string>
+    <string name="drift_ago_h">%1$d س</string>
 </resources>

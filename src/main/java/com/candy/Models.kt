@@ -60,7 +60,29 @@ class Drift(
     val inBubble: Boolean,
     val ownerName: String,
     val ownerHash: String,
+    val style: DriftStyle = DriftStyle(),
+) {
+    /** A sticker-only drift is stored with a placeholder text; it is never shown. */
+    val shownText: String get() = if (style.sticker.isNotEmpty() && text == "🖼") "" else text
+}
+
+/** How a drift looks: its shape (see Drifts.kt), an optional colour (RGB, null = the shape's own), a corner emoji and a sticker. */
+class DriftStyle(
+    val shape: String = "thought",
+    val color: Int? = null,
+    val emoji: String = "",
+    val sticker: String = "",
 )
+
+fun JSONObject?.toDriftStyle(): DriftStyle {
+    if (this == null) return DriftStyle()
+    return DriftStyle(
+        shape = optString("shape").ifBlank { "thought" },
+        color = if (has("color") && !isNull("color")) optInt("color") else null,
+        emoji = if (isNull("emoji")) "" else optString("emoji"),
+        sticker = if (isNull("sticker")) "" else optString("sticker"),
+    )
+}
 
 fun JSONArray?.toDrifts(): List<Drift> {
     if (this == null) return emptyList()
@@ -76,6 +98,7 @@ fun JSONArray?.toDrifts(): List<Drift> {
                 inBubble = o.optString("audience") == "bubble",
                 ownerName = owner?.optString("name").orEmpty(),
                 ownerHash = owner?.optString("hash").orEmpty(),
+                style = o.optJSONObject("style").toDriftStyle(),
             ),
         )
     }

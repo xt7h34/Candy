@@ -416,4 +416,15 @@
     <string name="cs_typing_bubble">Typing bubble</string>
     <string name="typing_pill">Round</string>
     <string name="typing_heart">Heart</string>
+    <string name="drift_you">Your drift</string>
+    <string name="drift_placeholder_me">Share a thought…</string>
+    <string name="drift_write_hint">Share a thought…</string>
+    <string name="drift_share">Share</string>
+    <string name="drift_send">Send</string>
+    <string name="drift_sent">Sent</string>
+    <string name="drift_reply_to">Reply to %1$s</string>
+    <string name="drift_emoji_title">Pick an emoji</string>
+    <string name="drift_quote_label">Drift</string>
+    <string name="drift_ago_m">%1$dm</string>
+    <string name="drift_ago_h">%1$dh</string>
 </resources>
