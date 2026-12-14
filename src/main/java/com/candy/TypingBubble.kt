@@ -14,6 +14,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -38,7 +39,8 @@ fun TypingBubbleView(
     val a1 = transition.animateFloat(0.3f, 1f, infiniteRepeatable(tween(500), RepeatMode.Reverse, StartOffset(160)), label = "d1")
     val a2 = transition.animateFloat(0.3f, 1f, infiniteRepeatable(tween(500), RepeatMode.Reverse, StartOffset(320)), label = "d2")
 
-    Canvas(modifier.size(if (heart) 84.dp else 92.dp, if (heart) 72.dp else 44.dp)) {
+    // sized like the old three-dots bubble (about 64 x 33 dp), not bigger
+    Canvas(modifier.size(if (heart) 68.dp else 72.dp, if (heart) 58.dp else 35.dp)) {
         // read while drawing, so only this little picture is redrawn as the dots change
         val alphas = if (animated) floatArrayOf(a0.value, a1.value, a2.value) else floatArrayOf(1f, 0.6f, 0.35f)
         if (heart) drawHeartBubble(bubble, dot, alphas) else drawPillBubble(bubble, dot, alphas)
@@ -46,7 +48,7 @@ fun TypingBubbleView(
 }
 
 private fun DrawScope.drawPillBubble(bubble: Color, dot: Color, alphas: FloatArray) {
-    val u = density
+    val u = density * 0.78f
     val left = 8 * u
     val w = 84 * u
     val h = 40 * u
@@ -60,18 +62,30 @@ private fun DrawScope.drawPillBubble(bubble: Color, dot: Color, alphas: FloatArr
     }
 }
 
+/** A full, soft heart: two round lobes and a rounded point at the bottom (width 1, about 0.85 high, centred on 0). */
+private fun softHeart(w: Float): Path = Path().apply {
+    moveTo(0f, -0.30f * w)
+    cubicTo(-0.10f * w, -0.50f * w, -0.50f * w, -0.50f * w, -0.50f * w, -0.15f * w)
+    cubicTo(-0.50f * w, 0.12f * w, -0.20f * w, 0.27f * w, 0f, 0.42f * w)
+    cubicTo(0.20f * w, 0.27f * w, 0.50f * w, 0.12f * w, 0.50f * w, -0.15f * w)
+    cubicTo(0.50f * w, -0.50f * w, 0.10f * w, -0.50f * w, 0f, -0.30f * w)
+    close()
+}
+
 private fun DrawScope.drawHeartBubble(bubble: Color, dot: Color, alphas: FloatArray) {
     val u = density
-    val s = 74 * u
-    // the heart, with its corners rounded by a stroke of the same colour
-    withTransform({ translate(42 * u, 35 * u) }) {
-        val p = heartPath(s * 0.94f)
+    val w = 56 * u
+    val cx = 36 * u
+    val cy = 28.5f * u
+    // the heart, with its corners rounded by an outline of the same colour
+    withTransform({ translate(cx, cy) }) {
+        val p = softHeart(w)
         drawPath(p, bubble)
-        drawPath(p, bubble, style = Stroke(width = 6 * u, join = StrokeJoin.Round))
+        drawPath(p, bubble, style = Stroke(width = 5 * u, join = StrokeJoin.Round))
     }
-    drawCircle(bubble, 8.5f * u, Offset(25.3f * u, 50.8f * u))
-    drawCircle(bubble, 3.3f * u, Offset(15.5f * u, 62f * u))
+    drawCircle(bubble, 5.5f * u, Offset(13.5f * u, 44f * u))
+    drawCircle(bubble, 2.4f * u, Offset(6.5f * u, 52f * u))
     for (i in 0 until 3) {
-        drawCircle(dot.copy(alpha = dot.alpha * alphas[i]), 4.9f * u, Offset(42 * u + (i - 1) * 15.5f * u, 30 * u))
+        drawCircle(dot.copy(alpha = dot.alpha * alphas[i]), 3.8f * u, Offset(cx + (i - 1) * 12f * u, cy - 2.5f * u))
     }
 }
