@@ -33,7 +33,14 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.EmojiEmotions
+import androidx.compose.material.icons.rounded.Mood
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -159,49 +166,54 @@ private fun DrawScope.pixelBox(color: Color, x: Float, y: Float, w: Float, h: Fl
 }
 
 /** Space around the content so it sits inside each shape (and away from its tail, ears, crown...). */
-private fun shapePad(shape: String): PaddingValues = when (shape) {
-    "thought" -> PaddingValues(start = 16.dp, end = 16.dp, top = 11.dp, bottom = 25.dp)
-    "speech" -> PaddingValues(start = 16.dp, end = 16.dp, top = 11.dp, bottom = 21.dp)
-    "blob" -> PaddingValues(start = 18.dp, end = 18.dp, top = 19.dp, bottom = 21.dp)
-    "pixel" -> PaddingValues(start = 16.dp, end = 16.dp, top = 11.dp, bottom = 21.dp)
+private fun shapePad(shape: String, tail: Boolean = true): PaddingValues = when (shape) {
+    "thought" -> PaddingValues(start = 16.dp, end = 16.dp, top = 11.dp, bottom = if (tail) 25.dp else 11.dp)
+    "speech" -> PaddingValues(start = 16.dp, end = 16.dp, top = 11.dp, bottom = if (tail) 21.dp else 11.dp)
+    "blob" -> PaddingValues(start = 18.dp, end = 18.dp, top = 19.dp, bottom = if (tail) 21.dp else 12.dp)
+    "pixel" -> PaddingValues(start = 16.dp, end = 16.dp, top = 11.dp, bottom = if (tail) 21.dp else 11.dp)
     "card" -> PaddingValues(start = 10.dp, end = 24.dp, top = 10.dp, bottom = 10.dp)
     "cat" -> PaddingValues(start = 12.dp, end = 20.dp, top = 20.dp, bottom = 10.dp)
     "clip" -> PaddingValues(start = 12.dp, end = 34.dp, top = 18.dp, bottom = 10.dp)
-    "tail" -> PaddingValues(start = 12.dp, end = 24.dp, top = 12.dp, bottom = 22.dp)
+    "tail" -> PaddingValues(start = 12.dp, end = 24.dp, top = 12.dp, bottom = if (tail) 22.dp else 12.dp)
     "drip" -> PaddingValues(start = 12.dp, end = 20.dp, top = 24.dp, bottom = 24.dp)
     "orbit" -> PaddingValues(start = 12.dp, end = 26.dp, top = 8.dp, bottom = 8.dp)
     else -> PaddingValues(0.dp)
 }
 
-private fun DrawScope.drawDriftShape(shape: String, fill: Color, accent: Color) {
+/** [tail] false = no little circles / pointer: for a drift that sits right on top of another one. */
+private fun DrawScope.drawDriftShape(shape: String, fill: Color, accent: Color, tail: Boolean = true) {
     val u = density
     val w = size.width
     val h = size.height
     when (shape) {
         "speech" -> {
-            val bh = h - 10 * u
+            val bh = if (tail) h - 10 * u else h
             drawRoundRect(fill, Offset.Zero, Size(w, bh), CornerRadius(20 * u))
-            val tail = Path().apply { moveTo(w - 40 * u, bh - 1 * u); lineTo(w - 22 * u, h); lineTo(w - 16 * u, bh - 1 * u); close() }
-            drawPath(tail, fill)
+            if (tail) {
+                val pointer = Path().apply { moveTo(w - 40 * u, bh - 1 * u); lineTo(w - 22 * u, h); lineTo(w - 16 * u, bh - 1 * u); close() }
+                drawPath(pointer, fill)
+            }
             drawPath(sparkPath(10 * u, 6 * u, 6 * u), accent)
         }
         "blob" -> {
             val top = 8 * u
-            val bh = h - 10 * u
+            val bh = if (tail) h - 10 * u else h
             drawRoundRect(fill, Offset(0f, top), Size(w, bh - top), CornerRadius(22 * u))
             drawCircle(fill, 12 * u, Offset(w * 0.22f, top + 4 * u))
             drawCircle(fill, 10 * u, Offset(w * 0.72f, top + 3 * u))
-            drawCircle(fill, 7 * u, Offset(w - 18 * u, bh))
+            if (tail) drawCircle(fill, 7 * u, Offset(w - 18 * u, bh))
             drawRoundRect(Color.White.copy(alpha = 0.2f), Offset(14 * u, top + 6 * u), Size(w * 0.3f, 4 * u), CornerRadius(2 * u))
         }
         "pixel" -> {
-            val t = 10 * u
+            val t = if (tail) 10 * u else 0f
             val bh = h - t
             pixelBox(accent, 0f, 0f, w, bh, 4 * u)
             pixelBox(fill, 2 * u, 2 * u, w - 4 * u, bh - 4 * u, 3 * u)
-            drawRect(accent, Offset(w - 32 * u, bh - 2 * u), Size(14 * u, 8 * u))
-            drawRect(fill, Offset(w - 30 * u, bh - 2 * u), Size(10 * u, 4 * u))
-            drawRect(accent, Offset(w - 32 * u, bh + 5 * u), Size(6 * u, 4 * u))
+            if (tail) {
+                drawRect(accent, Offset(w - 32 * u, bh - 2 * u), Size(14 * u, 8 * u))
+                drawRect(fill, Offset(w - 30 * u, bh - 2 * u), Size(10 * u, 4 * u))
+                drawRect(accent, Offset(w - 32 * u, bh + 5 * u), Size(6 * u, 4 * u))
+            }
         }
         "card" -> {
             drawRoundRect(fill.copy(alpha = 0.92f), Offset.Zero, size, CornerRadius(18 * u))
@@ -240,12 +252,14 @@ private fun DrawScope.drawDriftShape(shape: String, fill: Color, accent: Color) 
             drawPath(heartPath(11 * u).let { hp -> Path().apply { addPath(hp, Offset(w - 16 * u, h - 16 * u)) } }, Color.White)
         }
         "tail" -> {
-            val bh = h - 10 * u
+            val bh = if (tail) h - 10 * u else h
             drawRoundRect(fill.copy(alpha = 0.94f), Offset.Zero, Size(w, bh), CornerRadius(26 * u))
             drawRoundRect(accent.copy(alpha = 0.8f), Offset.Zero, Size(w, bh), CornerRadius(26 * u), style = Stroke(1.5f * u))
-            val tail = Path().apply { moveTo(22 * u, bh - 1 * u); lineTo(22 * u, h); lineTo(40 * u, bh - 1 * u); close() }
-            drawPath(tail, fill.copy(alpha = 0.94f))
-            drawPath(tail, accent.copy(alpha = 0.8f), style = Stroke(1.5f * u, join = StrokeJoin.Round))
+            if (tail) {
+                val pointer = Path().apply { moveTo(22 * u, bh - 1 * u); lineTo(22 * u, h); lineTo(40 * u, bh - 1 * u); close() }
+                drawPath(pointer, fill.copy(alpha = 0.94f))
+                drawPath(pointer, accent.copy(alpha = 0.8f), style = Stroke(1.5f * u, join = StrokeJoin.Round))
+            }
             drawCircle(Color(0xFF1B1226), 10 * u, Offset(w - 12 * u, 8 * u))
             drawPath(Path().apply { addPath(heartPath(10 * u), Offset(w - 12 * u, 8 * u)) }, Color(0xFFF84973))
         }
@@ -275,10 +289,12 @@ private fun DrawScope.drawDriftShape(shape: String, fill: Color, accent: Color) 
             drawPath(sparkPath(14 * u, h - 8 * u, 5 * u), accent)
         }
         else -> {   // "thought": the profile's bubble, with its two little circles
-            val bh = h - 14 * u
+            val bh = if (tail) h - 14 * u else h
             drawRoundRect(fill, Offset.Zero, Size(w, bh), CornerRadius(18 * u))
-            drawCircle(fill, 5.5f * u, Offset(w * 0.2f, bh + 2 * u))
-            drawCircle(fill, 2.8f * u, Offset(w * 0.2f + 4 * u, bh + 10.5f * u))
+            if (tail) {
+                drawCircle(fill, 5.5f * u, Offset(w * 0.2f, bh + 2 * u))
+                drawCircle(fill, 2.8f * u, Offset(w * 0.2f + 4 * u, bh + 10.5f * u))
+            }
         }
     }
 }
@@ -297,6 +313,7 @@ fun DriftFace(
     avatar: @Composable (Dp) -> Unit = {},
     editor: (@Composable (Color, TextStyle) -> Unit)? = null,
     onClick: (() -> Unit)? = null,
+    tail: Boolean = true,
 ) {
     val shape = if (style.shape in DRIFT_SHAPES) style.shape else "thought"
     val hasAvatar = driftHasAvatar(shape)
@@ -332,8 +349,8 @@ fun DriftFace(
                 Modifier
                     .then(click)
                     .widthIn(min = if (hasAvatar) 132.dp else 76.dp)
-                    .drawBehind { drawDriftShape(shape, fill, accent) }
-                    .padding(shapePad(shape)),
+                    .drawBehind { drawDriftShape(shape, fill, accent, tail) }
+                    .padding(shapePad(shape, tail)),
             ) {
                 val body: @Composable () -> Unit = {
                     Column(
@@ -408,6 +425,36 @@ fun DriftsStrip(
     }
 }
 
+/**
+ * Drifts one above the other (Plus: two). The upper ones are plain tight bubbles stuck to the next one, and only the lowest
+ * has the little circles pointing at the photo, so the stack reads as one thing instead of a bubble floating away.
+ */
+@Composable
+fun DriftStack(
+    drifts: List<Drift>,
+    token: String,
+    maxWidth: Dp,
+    modifier: Modifier = Modifier,
+    bubbleOnly: Boolean = false,
+    avatar: @Composable (Dp) -> Unit = {},
+    onClick: (Drift) -> Unit,
+) {
+    val none: @Composable (Dp) -> Unit = { }
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        drifts.forEachIndexed { i, d ->
+            val lowest = i == drifts.lastIndex
+            val st = if (bubbleOnly) d.style.asBubble() else d.style
+            DriftFace(
+                style = st, text = d.shownText, token = token,
+                modifier = Modifier.widthIn(max = maxWidth).padding(bottom = if (lowest) 0.dp else 3.dp),
+                avatar = if (lowest || st.shape == "star") avatar else none,
+                onClick = { onClick(d) },
+                tail = lowest,
+            )
+        }
+    }
+}
+
 @Composable
 private fun DriftPerson(
     net: Net,
@@ -427,12 +474,12 @@ private fun DriftPerson(
         if (drifts.isEmpty() && isMe) {
             DriftFace(DriftStyle(), stringResource(R.string.drift_placeholder_me), token, Modifier.widthIn(max = 150.dp), onClick = onAdd)
         }
-        // two drifts (Plus) sit one above the other
-        for (d in drifts) {
-            DriftFace(
-                style = d.style, text = d.shownText, token = token, modifier = Modifier.widthIn(max = 190.dp),
+        // two drifts (Plus) sit one right on top of the other
+        if (drifts.isNotEmpty()) {
+            DriftStack(
+                drifts = drifts, token = token, maxWidth = 190.dp,
                 avatar = { s -> Avatar(hash, token, s, modifier = Modifier.clip(CircleShape)) },
-                onClick = { onDrift(d) },
+                onClick = onDrift,
             )
             Spacer(Modifier.height(2.dp))
         }
@@ -556,7 +603,7 @@ fun DriftComposer(net: Net, onDismiss: () -> Unit, onPosted: () -> Unit) = Drift
 fun DriftEditor(net: Net, drift: Drift, onDismiss: () -> Unit, onSaved: () -> Unit) = DriftComposerScreen(net, drift, onDismiss, onSaved)
 
 @Composable
-private fun RoundTool(label: String, active: Boolean, onClick: () -> Unit) {
+private fun RoundTool(icon: ImageVector, active: Boolean, onClick: () -> Unit, emoji: String = "") {
     Box(
         Modifier
             .size(54.dp)
@@ -565,7 +612,13 @@ private fun RoundTool(label: String, active: Boolean, onClick: () -> Unit) {
             .border(if (active) 2.dp else 1.dp, if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(18.dp))
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
-    ) { Text(label, fontSize = 24.sp) }
+    ) {
+        if (emoji.isNotEmpty()) {
+            Text(emoji, fontSize = 24.sp)
+        } else {
+            Icon(icon, contentDescription = null, tint = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(26.dp))
+        }
+    }
 }
 
 @Composable
@@ -620,16 +673,17 @@ private fun DriftComposerScreen(net: Net, initial: Drift?, onDismiss: () -> Unit
         }
     }
 
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            Box(Modifier.fillMaxSize().statusBarsPadding().imePadding()) {
+            // top bar, the part that scrolls, and the bottom bar: one column that keeps clear of the system bars and the keyboard
+            Column(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
                 Box(
-                    Modifier.padding(12.dp).size(44.dp).clip(CircleShape).clickable(onClick = onDismiss).align(Alignment.TopStart),
+                    Modifier.padding(12.dp).size(44.dp).clip(CircleShape).clickable(onClick = onDismiss),
                     contentAlignment = Alignment.Center,
                 ) { Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.close), modifier = Modifier.size(28.dp)) }
 
                 Column(
-                    Modifier.fillMaxSize().padding(top = 64.dp, bottom = 84.dp).verticalScroll(rememberScrollState()),
+                    Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Spacer(Modifier.height(28.dp))
@@ -657,15 +711,15 @@ private fun DriftComposerScreen(net: Net, initial: Drift?, onDismiss: () -> Unit
                             Box(
                                 Modifier.align(Alignment.BottomEnd).size(32.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh).clickable { panel = if (panel == "color") "" else "color" },
                                 contentAlignment = Alignment.Center,
-                            ) { Text("🎨", fontSize = 16.sp) }
+                            ) { Icon(Icons.Rounded.Palette, contentDescription = null, modifier = Modifier.size(18.dp)) }
                         }
                     }
                     Spacer(Modifier.height(22.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                        RoundTool("🎨", panel == "color") { panel = if (panel == "color") "" else "color" }
-                        RoundTool("✦", panel == "shape") { panel = if (panel == "shape") "" else "shape" }
-                        RoundTool("🏷️", sticker.isNotEmpty()) { if (sticker.isNotEmpty()) sticker = "" else pickSticker = true }
-                        RoundTool(emoji.ifEmpty { "😊" }, emoji.isNotEmpty()) { if (emoji.isNotEmpty()) emoji = "" else pickEmoji = true }
+                        RoundTool(Icons.Rounded.Palette, panel == "color", { panel = if (panel == "color") "" else "color" })
+                        RoundTool(Icons.Rounded.Category, panel == "shape", { panel = if (panel == "shape") "" else "shape" })
+                        RoundTool(Icons.Rounded.EmojiEmotions, sticker.isNotEmpty(), { if (sticker.isNotEmpty()) sticker = "" else pickSticker = true })
+                        RoundTool(Icons.Rounded.Mood, emoji.isNotEmpty(), { if (emoji.isNotEmpty()) emoji = "" else pickEmoji = true }, emoji)
                     }
                     Spacer(Modifier.height(16.dp))
                     AnimatedVisibility(panel == "color") {
@@ -674,7 +728,7 @@ private fun DriftComposerScreen(net: Net, initial: Drift?, onDismiss: () -> Unit
                                 Box(
                                     Modifier.size(34.dp).clip(CircleShape).border(1.dp, MaterialTheme.colorScheme.outline, CircleShape).clickable { color = null },
                                     contentAlignment = Alignment.Center,
-                                ) { Text("↺", fontSize = 16.sp) }
+                                ) { Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp)) }
                                 for (c in DRIFT_SWATCHES) {
                                     Box(
                                         Modifier.size(34.dp).clip(CircleShape).background(Color(0xFF000000.toInt() or c))
@@ -718,7 +772,7 @@ private fun DriftComposerScreen(net: Net, initial: Drift?, onDismiss: () -> Unit
                 }
 
                 Row(
-                    Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp),
+                    Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {

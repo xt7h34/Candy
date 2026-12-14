@@ -637,18 +637,21 @@ fun MeScreen(
             val u = data.toUser()
             val vibeMax = data.optInt("vibeMax", VIBE_LIMIT_FALLBACK)
 
-            // the drift lives in a bubble above the photo (your newest one that is still alive)
-            val latestDrift = data.optJSONArray("drifts").toDrifts().maxByOrNull { it.postedAt }
+            // the drifts live above the photo: your newest one that is still alive at the bottom, the other (Plus) right on top of it
+            val myDrifts = data.optJSONArray("drifts").toDrifts().sortedBy { it.postedAt }
             val loops = rememberLoops(net, u.hash, reload + refreshKey)
             Box(Modifier.fillMaxWidth()) {
                 LoopsHeader(net, loops, header, scroll) { id -> onOpenLoop(u.hash, id) }
-                DriftBubble(
-                    text = latestDrift?.shownText,
-                    style = latestDrift?.style ?: DriftStyle(),
-                    token = net.token,
-                    onClick = { if (latestDrift != null) editingDrift = latestDrift else composing = true },
-                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 66.dp, start = 16.dp, end = 16.dp),
-                )
+                Column(
+                    Modifier.align(Alignment.BottomCenter).padding(bottom = 66.dp, start = 16.dp, end = 16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    if (myDrifts.isEmpty()) {
+                        DriftBubble(text = null, style = DriftStyle(), token = net.token, onClick = { composing = true })
+                    } else {
+                        DriftStack(drifts = myDrifts, token = net.token, maxWidth = 230.dp, bubbleOnly = true, onClick = { editingDrift = it })
+                    }
+                }
             }
             Box(Modifier.fillMaxWidth().overlapUp(48.dp), contentAlignment = Alignment.TopCenter) {
                 AvatarEditor(net, u.hash, data.optJSONObject("avatar"), onAddStage = onNewStage) { reload++ }
