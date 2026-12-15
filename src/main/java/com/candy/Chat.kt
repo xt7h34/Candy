@@ -53,6 +53,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.NotificationsOff
+import androidx.compose.material.icons.rounded.Checklist
+import androidx.activity.compose.BackHandler
 import kotlinx.coroutines.withContext
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.text.style.TextAlign
@@ -151,6 +156,7 @@ private class ChatThread(
     val unread: Int,
     val verified: Boolean = false,
     val badge: Badge? = null,
+    val muted: Boolean = false,
 )
 
 private data class ChatMsg(
@@ -262,9 +268,10 @@ private fun JSONObject.toChatMsg(): ChatMsg {
 private fun hoursLeft(ms: Long): Int = maxOf(1L, (ms + 3_599_999L) / 3_600_000L).toInt()
 
 /**
- * Flares and Flows on top, then all your conversations with a badge for unread ones.
- * A Flare friend with something waiting opens it; otherwise the row opens the camera to send one.
+ * The Chats tab: a header (select chats, my name, Candy, new message), a search box, the drifts strip,
+ * a thin line, then the conversations. A Flare streak sits next to the "seen" eye of its chat.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ChatsScreen(
     net: Net,
@@ -287,7 +294,15 @@ fun ChatsScreen(
     var otherDrifts by remember { mutableStateOf<List<Drift>>(emptyList()) }  // drifts of the people I follow
     var viewingDrift by remember { mutableStateOf<Drift?>(null) }
     var myHash by remember { mutableStateOf("") }
+    var myName by remember { mutableStateOf("") }
     var driftSlots by remember { mutableStateOf(1) }                         // 2 with Plus
+    var query by remember { mutableStateOf("") }
+    var selecting by remember { mutableStateOf(false) }
+    var selected by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var menuFor by remember { mutableStateOf<String?>(null) }                // long-press menu of one chat
+    var muteTargets by remember { mutableStateOf<Set<String>?>(null) }
+    var deleteTargets by remember { mutableStateOf<Set<String>?>(null) }
+    var newMessage by remember { mutableStateOf(false) }
     var tick by remember { mutableStateOf(0) }
 
     fun parseThreads(arr: org.json.JSONArray?): List<ChatThread> {
@@ -308,6 +323,7 @@ fun ChatsScreen(
                         unread = o.optInt("unread"),
                         verified = peer?.optBoolean("verified") == true,
                         badge = peer?.optJSONObject("badge").toBadge(),
+                        muted = o.optBoolean("muted"),
                     ),
                 )
             }
@@ -348,6 +364,7 @@ fun ChatsScreen(
         if (me.ok) {
             myDrifts = me.body?.optJSONArray("drifts").toDrifts()
             myHash = me.body?.optString("hash").orEmpty()
+            myName = me.body?.optString("name").orEmpty()
             driftSlots = me.body?.optInt("driftSlots", 1) ?: 1
         }
         if (fd.ok) otherDrifts = fd.body?.optJSONArray("items").toDrifts()
@@ -359,6 +376,26 @@ fun ChatsScreen(
             if (r.ok) tick++ else error = r.message(ctx)
         }
     }
+    fun exitSelection() { selecting = false; selected = emptySet() }
+    // value: true = until I unmute, false = unmute now, a number = until that time (milliseconds)
+    fun applyMute(hashes: Set<String>, value: Any) {
+        scope.launch {
+            for (h in hashes) net.post("/candy/dm/settings", JSONObject().put("hash", bareHash(h)).put("mute", value))
+            exitSelection()
+            tick++
+        }
+    }
+    fun deleteChats(hashes: Set<String>) {
+        scope.launch {
+            for (h in hashes) net.post("/candy/dm/clear", JSONObject().put("hash", bareHash(h)))
+            threads = threads.filter { it.hash !in hashes }
+            exitSelection()
+            tick++
+        }
+    }
+    fun toggle(hash: String) { selected = if (hash in selected) selected - hash else selected + hash }
+
+    BackHandler(enabled = selecting) { exitSelection() }
 
     if (composingDrift) {
         DriftComposer(
@@ -384,166 +421,260 @@ fun ChatsScreen(
             },
         )
     }
-
-    LazyColumn(
-        contentPadding = PaddingValues(bottom = LocalBarInset.current),
-        modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        // Candy (the AI) is always the first row
-        item(key = "candy-ai") { CandyAiRow(net, refreshKey, onOpenAi) }
-        // drifts: mine first (or an empty one to start writing), then the people I follow
-        item(key = "drifts") {
-            DriftsStrip(
-                net = net, myHash = myHash, mine = myDrifts, others = otherDrifts, slots = driftSlots,
-                onCompose = { composingDrift = true },
-                onEditMine = { editingDrift = it },
-                onOpenOther = { viewingDrift = it },
-                onOpenChat = onOpenChat,
-            )
-        }
-        item { ErrorText(error) { tick++ } }
-
-        if (flareFriends.isNotEmpty()) {
-            item { SectionTitle(stringResource(R.string.flares_title)) }
-            items(flareFriends) { ff ->
-                CandyCard(
-                    Modifier.fillMaxWidth().clickable { if (ff.unopened > 0) onOpenFlare(ff.hash) else onSendFlare(ff.hash) },
-                ) {
-                    Row(
-                        Modifier.padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Avatar(ff.hash, net.token, 44.dp)
-                        Column(Modifier.weight(1f)) {
-                            NameWithBadge(ff.name.ifBlank { ff.hash }, ff.verified, MaterialTheme.typography.titleSmall, FontWeight.Bold, ff.badge)
-                            Muted(
-                                if (ff.unopened > 0) {
-                                    stringResource(R.string.flare_new, ff.unopened) + " · " + stringResource(R.string.flare_open)
-                                } else if (ff.atRisk) {
-                                    "⏳ " + stringResource(R.string.flow_at_risk, hoursLeft(ff.msLeft))
-                                } else {
-                                    stringResource(R.string.flare_tap_send)
-                                },
-                            )
-                        }
-                        Text(ChatPrefs.flareEmoji(ctx) + " " + ff.streak, style = MaterialTheme.typography.titleMedium)
+    val muting = muteTargets
+    if (muting != null) {
+        AlertDialog(
+            onDismissRequest = { muteTargets = null },
+            title = { Text(stringResource(R.string.chat_mute_title)) },
+            text = {
+                Column {
+                    val rows = listOf(
+                        stringResource(R.string.chat_mute_1h) to { applyMute(muting, System.currentTimeMillis() + 3_600_000L) },
+                        stringResource(R.string.chat_mute_1d) to { applyMute(muting, System.currentTimeMillis() + 86_400_000L) },
+                        stringResource(R.string.chat_mute_forever) to { applyMute(muting, true) },
+                    )
+                    for ((label, act) in rows) {
+                        Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).clickable { muteTargets = null; act() }.padding(vertical = 12.dp, horizontal = 8.dp))
+                    }
+                    if (threads.any { it.hash in muting && it.muted }) {
+                        Text(stringResource(R.string.chat_unmute), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).clickable { muteTargets = null; applyMute(muting, false) }.padding(vertical = 12.dp, horizontal = 8.dp))
                     }
                 }
-            }
-        }
+            },
+            confirmButton = { TextButton(onClick = { muteTargets = null }) { Text(stringResource(R.string.cancel)) } },
+        )
+    }
+    val deleting = deleteTargets
+    if (deleting != null) {
+        AlertDialog(
+            onDismissRequest = { deleteTargets = null },
+            title = { Text(stringResource(R.string.chat_delete_title)) },
+            text = { Text(stringResource(R.string.chat_delete_confirm, deleting.size)) },
+            confirmButton = { TextButton(onClick = { deleteTargets = null; deleteChats(deleting) }) { Text(stringResource(R.string.chat_delete), color = MaterialTheme.colorScheme.error) } },
+            dismissButton = { TextButton(onClick = { deleteTargets = null }) { Text(stringResource(R.string.cancel)) } },
+        )
+    }
 
-        if (flows.isNotEmpty()) {
-            item { SectionTitle(stringResource(R.string.flow_title)) }
-            items(flows) { f ->
-                CandyCard(Modifier.fillMaxWidth().clickable { onOpenChat(f.peerHash) }) {
-                    Row(
-                        Modifier.padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Avatar(f.peerHash, net.token, 44.dp)
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                f.peerName.ifBlank { f.peerHash },
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            if (f.status == "active") {
-                                Muted(if (f.atRisk) "⏳ " + stringResource(R.string.flow_at_risk, hoursLeft(f.msLeft)) else stringResource(R.string.flow_rule))
-                            } else if (f.incoming) {
-                                Muted(stringResource(R.string.flow_incoming, f.peerName.ifBlank { f.peerHash }))
-                            } else {
-                                Muted(stringResource(R.string.flow_sent))
-                            }
-                        }
-                        if (f.status == "active") {
-                            Text(ChatPrefs.flowEmoji(ctx) + " " + f.streak, style = MaterialTheme.typography.titleMedium)
-                        } else if (f.incoming) {
-                            Column {
-                                Button(onClick = { answer("/candy/flow/accept", f.peerHash) }) { Text(stringResource(R.string.flow_accept)) }
-                                TextButton(onClick = { answer("/candy/flow/end", f.peerHash) }) { Text(stringResource(R.string.flow_decline)) }
-                            }
-                        }
-                    }
-                }
-            }
-        }
+    if (newMessage) {
+        NewMessageScreen(
+            net = net,
+            onBack = { newMessage = false },
+            onOpenChat = { newMessage = false; onOpenChat(it) },
+            onOpenAi = { newMessage = false; onOpenAi() },
+        )
+        return
+    }
 
-        if (flows.isNotEmpty() || flareFriends.isNotEmpty()) {
-            item { SectionTitle(stringResource(R.string.chats_title)) }
-        } else {
-            item {
+    val flareOf = flareFriends.associateBy { it.hash }
+    val q = query.trim().lowercase()
+    val shown = if (q.isEmpty()) threads else threads.filter {
+        it.name.lowercase().contains(q) || it.nick.lowercase().contains(q) || it.hash.lowercase().contains(q) || it.lastText.lowercase().contains(q)
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        // header: select chats | my name | Candy | new message
+        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (selecting) {
+                AppIconButton(Icons.Rounded.Close, null, { exitSelection() })
                 Text(
-                    stringResource(R.string.chats_title),
-                    style = MaterialTheme.typography.headlineSmall,
-                    modifier = Modifier.padding(top = 12.dp),
+                    stringResource(R.string.chats_selected, selected.size), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f).padding(start = 8.dp),
+                )
+                AppIconButton(Icons.Rounded.NotificationsOff, stringResource(R.string.chat_mute), { if (selected.isNotEmpty()) muteTargets = selected })
+                AppIconButton(Icons.Rounded.Delete, stringResource(R.string.chat_delete), { if (selected.isNotEmpty()) deleteTargets = selected })
+            } else {
+                AppIconButton(Icons.Rounded.Checklist, null, { selecting = true })
+                Text(
+                    myName.ifBlank { stringResource(R.string.chats_title) },
+                    modifier = Modifier.weight(1f), textAlign = TextAlign.Center,
+                    style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+                Text("🍬", fontSize = 24.sp, modifier = Modifier.clip(CircleShape).clickable(onClick = onOpenAi).padding(8.dp))
+                AppIconButton(Icons.Rounded.Edit, null, { newMessage = true })
+            }
+        }
+
+        LazyColumn(
+            contentPadding = PaddingValues(bottom = LocalBarInset.current),
+            modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            item(key = "search") {
+                Row(
+                    Modifier.fillMaxWidth().padding(top = 4.dp).clip(RoundedCornerShape(24.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Rounded.Search, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(22.dp))
+                    Spacer(Modifier.width(10.dp))
+                    BasicTextField(
+                        value = query, onValueChange = { query = it.take(60) }, singleLine = true,
+                        textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
+                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                        modifier = Modifier.weight(1f),
+                        decorationBox = { inner ->
+                            Box {
+                                if (query.isEmpty()) Text(stringResource(R.string.chats_search), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
+                                inner()
+                            }
+                        },
+                    )
+                }
+            }
+            // drifts: mine first (or an empty one to start writing), then the people I follow
+            item(key = "drifts") {
+                DriftsStrip(
+                    net = net, myHash = myHash, mine = myDrifts, others = otherDrifts, slots = driftSlots,
+                    onCompose = { composingDrift = true },
+                    onEditMine = { editingDrift = it },
+                    onOpenOther = { viewingDrift = it },
+                    onOpenChat = onOpenChat,
                 )
             }
-        }
-        if (loading) item { SkeletonCards(4, tall = false) }
-        if (!loading && error.isEmpty() && threads.isEmpty()) {
-            item { EmptyState(Icons.Outlined.ChatBubbleOutline, stringResource(R.string.chats_empty)) }
-        }
-        val seenInList = ChatPrefs.seenPlace(ctx) == "list"
-        items(threads) { t ->
-            CandyCard(Modifier.fillMaxWidth().clickable { onOpenChat(t.hash) }) {
-                Row(
-                    Modifier.padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Avatar(t.hash, net.token, 48.dp)
-                    Column(Modifier.weight(1f)) {
-                        NameWithBadge(t.nick.ifBlank { t.name.ifBlank { t.hash } }, t.verified, MaterialTheme.typography.titleSmall, FontWeight.Bold, t.badge)
-                        val previewIcon: ImageVector? = when {
-                            t.lastDeleted -> Icons.Rounded.Block
-                            t.lastKind == "sys" -> Icons.Rounded.Settings
-                            t.lastKind == "image" -> Icons.Rounded.Image
-                            t.lastText.isNotEmpty() -> null
-                            t.lastKind == "voice" -> Icons.Rounded.Mic
-                            t.lastKind == "sticker" -> Icons.Rounded.EmojiEmotions
-                            t.lastKind == "track" -> Icons.Rounded.Image
-                            else -> Icons.Rounded.PlayCircle
+            item(key = "line") { Box(Modifier.fillMaxWidth().padding(vertical = 4.dp).height(1.dp).background(CandyBrand.hairline())) }
+            item { ErrorText(error) { tick++ } }
+
+            if (flows.isNotEmpty() && q.isEmpty()) {
+                item { SectionTitle(stringResource(R.string.flow_title)) }
+                items(flows) { f ->
+                    CandyCard(Modifier.fillMaxWidth().clickable { onOpenChat(f.peerHash) }) {
+                        Row(
+                            Modifier.padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Avatar(f.peerHash, net.token, 44.dp)
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    f.peerName.ifBlank { f.peerHash },
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                if (f.status == "active") {
+                                    Muted(if (f.atRisk) "⏳ " + stringResource(R.string.flow_at_risk, hoursLeft(f.msLeft)) else stringResource(R.string.flow_rule))
+                                } else if (f.incoming) {
+                                    Muted(stringResource(R.string.flow_incoming, f.peerName.ifBlank { f.peerHash }))
+                                } else {
+                                    Muted(stringResource(R.string.flow_sent))
+                                }
+                            }
+                            if (f.status == "active") {
+                                Text(ChatPrefs.flowEmoji(ctx) + " " + f.streak, style = MaterialTheme.typography.titleMedium)
+                            } else if (f.incoming) {
+                                Column {
+                                    Button(onClick = { answer("/candy/flow/accept", f.peerHash) }) { Text(stringResource(R.string.flow_accept)) }
+                                    TextButton(onClick = { answer("/candy/flow/end", f.peerHash) }) { Text(stringResource(R.string.flow_decline)) }
+                                }
+                            }
                         }
-                        val previewText = when {
-                            t.lastDeleted -> stringResource(R.string.chat_last_deleted).removePrefix("🚫").trim()
-                            t.lastKind == "sys" -> ""
-                            t.lastKind == "image" -> if (t.lastText.isNotEmpty()) t.lastText else stringResource(R.string.chat_kind_image)
-                            t.lastText.isNotEmpty() -> t.lastText
-                            t.lastKind == "voice" -> stringResource(R.string.chat_kind_voice)
-                            t.lastKind == "sticker" -> stringResource(R.string.chat_kind_sticker)
-                            t.lastKind == "track" -> stringResource(R.string.chat_kind_track)
-                            else -> stringResource(R.string.chat_kind_loop)
-                        }
-                        val previewColor = if (t.unread > 0) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            if (previewIcon != null) Icon(previewIcon, contentDescription = null, tint = previewColor, modifier = Modifier.size(16.dp))
-                            Text(
-                                previewText,
-                                style = MaterialTheme.typography.bodySmall,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                color = previewColor,
-                                fontWeight = if (t.unread > 0) FontWeight.Bold else FontWeight.Normal,
-                            )
-                        }
-                    }
-                    if (t.unread > 0) {
-                        Box(
-                            Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.primary).padding(horizontal = 8.dp, vertical = 2.dp),
-                        ) { Text(t.unread.toString(), color = MaterialTheme.colorScheme.onPrimary, style = MaterialTheme.typography.labelSmall) }
-                    } else if (t.lastSeen && seenInList) {
-                        // the other person read my last message (it never shows together with the unread count: that one is about their messages)
-                        Icon(Icons.Rounded.Visibility, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
                     }
                 }
             }
+
+            if (loading) item { SkeletonCards(4, tall = false) }
+            if (!loading && error.isEmpty() && shown.isEmpty()) {
+                item { EmptyState(Icons.Outlined.ChatBubbleOutline, stringResource(R.string.chats_empty)) }
+            }
+            val seenInList = ChatPrefs.seenPlace(ctx) == "list"
+            items(shown, key = { it.hash }) { t ->
+                val flare = flareOf[t.hash]
+                val picked = t.hash in selected
+                Box {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(if (picked) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else Color.Transparent)
+                            .combinedClickable(
+                                onClick = { if (selecting) toggle(t.hash) else onOpenChat(t.hash) },
+                                onLongClick = { if (selecting) toggle(t.hash) else menuFor = t.hash },
+                            )
+                            .padding(vertical = 8.dp, horizontal = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        if (selecting) {
+                            Icon(
+                                if (picked) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked, contentDescription = null,
+                                tint = if (picked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Avatar(t.hash, net.token, 56.dp)
+                        Column(Modifier.weight(1f)) {
+                            NameWithBadge(t.nick.ifBlank { t.name.ifBlank { t.hash } }, t.verified, MaterialTheme.typography.titleSmall, FontWeight.Bold, t.badge)
+                            val previewIcon: ImageVector? = when {
+                                t.lastDeleted -> Icons.Rounded.Block
+                                t.lastKind == "sys" -> Icons.Rounded.Settings
+                                t.lastKind == "image" -> Icons.Rounded.Image
+                                t.lastText.isNotEmpty() -> null
+                                t.lastKind == "voice" -> Icons.Rounded.Mic
+                                t.lastKind == "sticker" -> Icons.Rounded.EmojiEmotions
+                                t.lastKind == "track" -> Icons.Rounded.Image
+                                else -> Icons.Rounded.PlayCircle
+                            }
+                            val previewText = when {
+                                t.lastDeleted -> stringResource(R.string.chat_last_deleted).removePrefix("🚫").trim()
+                                t.lastKind == "sys" -> ""
+                                t.lastKind == "image" -> if (t.lastText.isNotEmpty()) t.lastText else stringResource(R.string.chat_kind_image)
+                                t.lastText.isNotEmpty() -> t.lastText
+                                t.lastKind == "voice" -> stringResource(R.string.chat_kind_voice)
+                                t.lastKind == "sticker" -> stringResource(R.string.chat_kind_sticker)
+                                t.lastKind == "track" -> stringResource(R.string.chat_kind_track)
+                                else -> stringResource(R.string.chat_kind_loop)
+                            }
+                            val previewColor = if (t.unread > 0) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                if (previewIcon != null) Icon(previewIcon, contentDescription = null, tint = previewColor, modifier = Modifier.size(16.dp))
+                                Text(
+                                    previewText,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    color = previewColor,
+                                    fontWeight = if (t.unread > 0) FontWeight.Bold else FontWeight.Normal,
+                                )
+                            }
+                        }
+                        // on the right: muted bell, the Flare streak (small, next to the eye), then unread count or the eye
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (t.muted) Icon(Icons.Rounded.NotificationsOff, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                            if (flare != null && (flare.streak > 0 || flare.unopened > 0)) {
+                                Row(
+                                    Modifier
+                                        .clip(CircleShape)
+                                        .then(if (flare.unopened > 0) Modifier.background(MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)).clickable { onOpenFlare(t.hash) } else Modifier)
+                                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(ChatPrefs.flareEmoji(ctx), fontSize = 14.sp)
+                                    Text(" " + flare.streak, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                            if (t.unread > 0) {
+                                Box(
+                                    Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.primary).padding(horizontal = 8.dp, vertical = 2.dp),
+                                ) { Text(t.unread.toString(), color = MaterialTheme.colorScheme.onPrimary, style = MaterialTheme.typography.labelSmall) }
+                            } else if (t.lastSeen && seenInList) {
+                                // the other person read my last message (it never shows together with the unread count: that one is about their messages)
+                                Icon(Icons.Rounded.Visibility, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    }
+                    DropdownMenu(expanded = menuFor == t.hash, onDismissRequest = { menuFor = null }) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(if (t.muted) R.string.chat_unmute else R.string.chat_mute)) },
+                            onClick = { menuFor = null; if (t.muted) applyMute(setOf(t.hash), false) else muteTargets = setOf(t.hash) },
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.chat_delete), color = MaterialTheme.colorScheme.error) },
+                            onClick = { menuFor = null; deleteTargets = setOf(t.hash) },
+                        )
+                    }
+                }
+            }
+            item { Column(Modifier.padding(bottom = 16.dp)) {} }
         }
-        item { Column(Modifier.padding(bottom = 16.dp)) {} }
     }
 }
 

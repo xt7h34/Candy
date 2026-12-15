@@ -429,4 +429,23 @@
     <string name="drift_ago_h">%1$d س</string>
     <string name="drift_delete">حذف الدريفت</string>
     <string name="drift_delete_confirm">تحذف الدريفت ده؟ هيختفي عند الكل فوراً.</string>
+    <string name="new_message">رسالة جديدة</string>
+    <string name="new_to">إلى:</string>
+    <string name="new_search">ابحث بالاسم أو #الهاش</string>
+    <string name="new_group">محادثة جماعية</string>
+    <string name="new_group_soon">قريباً</string>
+    <string name="new_ai">دردشة مع Candy AI</string>
+    <string name="new_suggested">اقتراحات</string>
+    <string name="new_none">مفيش حد بالاسم ده</string>
+    <string name="chats_search">بحث</string>
+    <string name="chats_selected">%1$d محددة</string>
+    <string name="chat_mute">كتم</string>
+    <string name="chat_unmute">إلغاء الكتم</string>
+    <string name="chat_mute_title">كتم لمدة</string>
+    <string name="chat_mute_1h">ساعة</string>
+    <string name="chat_mute_1d">يوم</string>
+    <string name="chat_mute_forever">لحد ما أشيله</string>
+    <string name="chat_delete">حذف</string>
+    <string name="chat_delete_title">حذف المحادثات</string>
+    <string name="chat_delete_confirm">تحذف رسايل %1$d محادثة عندك؟ الطرف التاني بيحتفظ برسايله.</string>
 </resources>

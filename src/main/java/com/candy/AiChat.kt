@@ -434,7 +434,7 @@ private fun CandyStage(animated: Boolean, talkTick: Int, talkMs: Long, lastActiv
 }
 
 @Composable
-private fun AiAvatar(size: Dp) {
+fun AiAvatar(size: Dp) {
     Image(
         painter = painterResource(R.drawable.candy_ai_avatar),
         contentDescription = null,
@@ -444,7 +444,7 @@ private fun AiAvatar(size: Dp) {
 }
 
 @Composable
-private fun AiBadge() {
+fun AiBadge() {
     Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer) {
         Text(
             stringResource(R.string.ai_badge),

@@ -429,4 +429,23 @@
     <string name="drift_ago_h">%1$dh</string>
     <string name="drift_delete">Delete drift</string>
     <string name="drift_delete_confirm">Delete this drift? It disappears for everyone right away.</string>
+    <string name="new_message">New message</string>
+    <string name="new_to">To:</string>
+    <string name="new_search">Search by name or #hash</string>
+    <string name="new_group">Group chat</string>
+    <string name="new_group_soon">Coming soon</string>
+    <string name="new_ai">AI chats</string>
+    <string name="new_suggested">Suggested</string>
+    <string name="new_none">No one found</string>
+    <string name="chats_search">Search</string>
+    <string name="chats_selected">%1$d selected</string>
+    <string name="chat_mute">Mute</string>
+    <string name="chat_unmute">Unmute</string>
+    <string name="chat_mute_title">Mute for</string>
+    <string name="chat_mute_1h">1 hour</string>
+    <string name="chat_mute_1d">1 day</string>
+    <string name="chat_mute_forever">Until I unmute</string>
+    <string name="chat_delete">Delete</string>
+    <string name="chat_delete_title">Delete chats</string>
+    <string name="chat_delete_confirm">Delete the messages of %1$d chat(s) for you? The other person keeps theirs.</string>
 </resources>
