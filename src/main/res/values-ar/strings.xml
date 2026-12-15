@@ -448,4 +448,9 @@
     <string name="chat_delete">حذف</string>
     <string name="chat_delete_title">حذف المحادثات</string>
     <string name="chat_delete_confirm">تحذف رسايل %1$d محادثة عندك؟ الطرف التاني بيحتفظ برسايله.</string>
+    <string name="banner_button">البانر</string>
+    <string name="banner_title">بانر البروفايل</string>
+    <string name="banner_hint">حط صورة ورا اللوبات. بتظهر فوق بروفايلك حتى لو معندكش لوبات.</string>
+    <string name="banner_choose">اختار صورة</string>
+    <string name="banner_remove">إزالة البانر</string>
 </resources>

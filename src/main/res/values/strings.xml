@@ -448,4 +448,9 @@
     <string name="chat_delete">Delete</string>
     <string name="chat_delete_title">Delete chats</string>
     <string name="chat_delete_confirm">Delete the messages of %1$d chat(s) for you? The other person keeps theirs.</string>
+    <string name="banner_button">Banner</string>
+    <string name="banner_title">Profile banner</string>
+    <string name="banner_hint">Put a picture behind your loops. It shows at the top of your profile, even if you have no loops.</string>
+    <string name="banner_choose">Choose a picture</string>
+    <string name="banner_remove">Remove banner</string>
 </resources>

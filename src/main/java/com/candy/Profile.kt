@@ -24,6 +24,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import android.graphics.Bitmap
+import androidx.compose.material.icons.rounded.Image
+import androidx.compose.runtime.SideEffect
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.IntrinsicSize
 import android.net.Uri
@@ -166,6 +168,9 @@ private fun rememberLoops(net: Net, hash: String, refreshKey: Int): List<Post> {
 private class LoopHeaderState(private val maxExtraPx: Float) {
     var extra by mutableStateOf(0f)
 
+    /** Pulling the header down only works when there are loops to grow; without them it would just stretch a colour. */
+    var enabled by mutableStateOf(true)
+
     val connection = object : NestedScrollConnection {
         override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
             val dy = available.y
@@ -179,7 +184,7 @@ private class LoopHeaderState(private val maxExtraPx: Float) {
 
         override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
             val dy = available.y
-            if (dy > 0f && extra < maxExtraPx) {
+            if (enabled && dy > 0f && extra < maxExtraPx) {
                 val use = minOf(dy, maxExtraPx - extra)
                 extra += use
                 return Offset(0f, use)
@@ -201,8 +206,18 @@ private fun rememberLoopHeader(): LoopHeaderState {
  * gets shorter, fainter and blurred (the blur needs Android 12).
  */
 @Composable
-private fun LoopsHeader(net: Net, loops: List<Post>, header: LoopHeaderState, scroll: ScrollState, onOpen: (String) -> Unit) {
+private fun LoopsHeader(
+    net: Net,
+    loops: List<Post>,
+    header: LoopHeaderState,
+    scroll: ScrollState,
+    bannerHash: String,
+    banner: Long,
+    onOpen: (String) -> Unit,
+) {
     val ctx = LocalContext.current
+    SideEffect { header.enabled = loops.isNotEmpty() }
+    LaunchedEffect(loops.isEmpty()) { if (loops.isEmpty()) header.extra = 0f }
     val density = LocalDensity.current
     val baseH = LoopCardH + 32.dp
     val basePx = with(density) { baseH.toPx() }
@@ -220,8 +235,17 @@ private fun LoopsHeader(net: Net, loops: List<Post>, header: LoopHeaderState, sc
                 ),
             ),
     ) {
+        if (banner > 0L) {
+            // the person's banner picture replaces the colour (and the blurred first loop) behind the header
+            BannerImage(bannerHash, net.token, banner, Modifier.matchParentSize())
+            Box(
+                Modifier.matchParentSize().background(
+                    Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.22f), Color.Transparent, MaterialTheme.colorScheme.background.copy(alpha = 0.85f))),
+                ),
+            )
+        }
         if (loops.isNotEmpty()) {
-            LoopBackdrop(net, loops[0].id, Modifier.matchParentSize())
+            if (banner <= 0L) LoopBackdrop(net, loops[0].id, Modifier.matchParentSize())
             Row(
                 Modifier
                     .align(Alignment.Center)
@@ -401,7 +425,7 @@ fun ProfileScreen(
             // a private account you do not follow, or someone you blocked: no tracks, loops, stages or drifts
             val hidden = u.locked || u.blockedByMe
             val loops = rememberLoops(net, u.hash, reload)
-            LoopsHeader(net, loops, header, scroll) { id -> onOpenLoop(u.hash, id) }
+            LoopsHeader(net, loops, header, scroll, u.hash, u.banner) { id -> onOpenLoop(u.hash, id) }
             Box(Modifier.fillMaxWidth().overlapUp(48.dp), contentAlignment = Alignment.TopCenter) {
                 Avatar(u.hash, net.token, 96.dp, 0, Modifier.border(3.dp, MaterialTheme.colorScheme.primary, CircleShape))
             }
@@ -613,6 +637,7 @@ fun MeScreen(
     var reload by remember { mutableStateOf(0) }
     var error by remember { mutableStateOf("") }
     var editingVibe by remember { mutableStateOf(false) }
+    var editingBanner by remember { mutableStateOf(false) }
     var composing by remember { mutableStateOf(false) }
     var editingDrift by remember { mutableStateOf<Drift?>(null) }
 
@@ -641,7 +666,7 @@ fun MeScreen(
             val myDrifts = data.optJSONArray("drifts").toDrifts().sortedBy { it.postedAt }
             val loops = rememberLoops(net, u.hash, reload + refreshKey)
             Box(Modifier.fillMaxWidth()) {
-                LoopsHeader(net, loops, header, scroll) { id -> onOpenLoop(u.hash, id) }
+                LoopsHeader(net, loops, header, scroll, u.hash, u.banner) { id -> onOpenLoop(u.hash, id) }
                 Column(
                     Modifier.align(Alignment.BottomCenter).padding(bottom = 66.dp, start = 16.dp, end = 16.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -665,10 +690,24 @@ fun MeScreen(
                 ErrorText(error) { reload++ }
                 ProfileInfo(u)
                 CountsRow(u, { onUsers("followers") }, { onUsers("following") })
-                FilledTonalButton(onClick = { editingVibe = true }, shape = CircleShape) {
-                    Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(Space.sm))
-                    Text(stringResource(R.string.prof_edit_vibe))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilledTonalButton(onClick = { editingVibe = true }, shape = CircleShape) {
+                        Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(Space.sm))
+                        Text(stringResource(R.string.prof_edit_vibe))
+                    }
+                    FilledTonalButton(onClick = { editingBanner = true }, shape = CircleShape) {
+                        Icon(Icons.Rounded.Image, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(Space.sm))
+                        Text(stringResource(R.string.banner_button))
+                    }
+                }
+                if (editingBanner) {
+                    BannerEditorDialog(
+                        net = net, myHash = u.hash, hasBanner = u.banner > 0L,
+                        onDismiss = { editingBanner = false },
+                        onChanged = { editingBanner = false; reload++ },
+                    )
                 }
 
                 PostsSection(net, null, reload + refreshKey, onOpenPost)

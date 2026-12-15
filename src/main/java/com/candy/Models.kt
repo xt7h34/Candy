@@ -24,6 +24,8 @@ class CUser(
     val requestedByMe: Boolean = false,
     val locked: Boolean = false,
     val blockedByMe: Boolean = false,
+    /** Version (time) of the person's banner picture, 0 = none. */
+    val banner: Long = 0L,
 )
 
 fun JSONObject.toUser() = CUser(
@@ -43,6 +45,7 @@ fun JSONObject.toUser() = CUser(
     requestedByMe = optBoolean("requestedByMe"),
     locked = optBoolean("locked"),
     blockedByMe = optBoolean("blockedByMe"),
+    banner = optLong("banner"),
 )
 
 fun JSONArray?.toUsers(): List<CUser> {
