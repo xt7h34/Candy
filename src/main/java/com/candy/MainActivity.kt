@@ -74,7 +74,7 @@ class MainActivity : ComponentActivity() {
         AppPrefs.init(this)
         enableEdgeToEdge()
         handoff = handoffCode(intent)
-        openChat = intent.getStringExtra(Push.EXTRA_CHAT) ?: intent.getStringExtra(Push.EXTRA_PROFILE)?.let { "@profile:" + it }
+        openChat = intent.getStringExtra(Push.EXTRA_CHAT) ?: intent.getStringExtra(Push.EXTRA_PROFILE)?.let { "@profile:" + it } ?: profileFromLink(intent)
         Push.ensureChannel(this)
         ApiCache.init(this)
         MediaCache.init(this)
@@ -89,6 +89,7 @@ class MainActivity : ComponentActivity() {
                         openChat = null
                         intent.removeExtra(Push.EXTRA_CHAT)
                         intent.removeExtra(Push.EXTRA_PROFILE)
+                        intent.data = null
                     },
                 ) {
                     handoff = null
@@ -118,8 +119,16 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         handoff = handoffCode(intent)
-        openChat = intent.getStringExtra(Push.EXTRA_CHAT) ?: intent.getStringExtra(Push.EXTRA_PROFILE)?.let { "@profile:" + it }
+        openChat = intent.getStringExtra(Push.EXTRA_CHAT) ?: intent.getStringExtra(Push.EXTRA_PROFILE)?.let { "@profile:" + it } ?: profileFromLink(intent)
     }
+}
+
+/** A shared profile link: lollipop://u/<hash> */
+private fun profileFromLink(i: Intent?): String? {
+    val d = i?.data ?: return null
+    if (d.scheme != "lollipop" || d.host != "u") return null
+    val h = d.pathSegments.firstOrNull()?.trim().orEmpty()
+    return if (Regex("^[A-Za-z0-9_\\-]{1,24}$").matches(h)) "@profile:" + h else null
 }
 
 private const val HANDOFF_EXTRA = "handoff_code"

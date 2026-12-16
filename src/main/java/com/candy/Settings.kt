@@ -291,6 +291,10 @@ fun SettingsScreen(
             SettingsRow(stringResource(R.string.set_blocks), emoji = "🚫", onClick = onBlocks)
             GroupDivider()
 
+            GroupLabel(stringResource(R.string.set_updates))
+            UpdateSection()
+            GroupDivider()
+
             GroupLabel(stringResource(R.string.set_more))
             SettingsRow(stringResource(R.string.set_accessibility), emoji = "🎨", onClick = onAccessibility)
             SettingsRow(stringResource(R.string.prof_signout), emoji = "🚪", arrow = false, danger = true, onClick = { confirmOut = true })

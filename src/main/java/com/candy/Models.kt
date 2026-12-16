@@ -26,6 +26,10 @@ class CUser(
     val blockedByMe: Boolean = false,
     /** Version (time) of the person's banner picture, 0 = none. */
     val banner: Long = 0L,
+    /** The small coloured word next to the hash (null = none) and the person's class, shown next to the join date. */
+    val tagText: String? = null,
+    val tagColor: Int? = null,
+    val cls: String? = null,
 )
 
 fun JSONObject.toUser() = CUser(
@@ -46,6 +50,9 @@ fun JSONObject.toUser() = CUser(
     locked = optBoolean("locked"),
     blockedByMe = optBoolean("blockedByMe"),
     banner = optLong("banner"),
+    tagText = optJSONObject("tag")?.optString("text")?.ifBlank { null },
+    tagColor = optJSONObject("tag")?.let { if (it.has("color") && !it.isNull("color")) it.optInt("color") else null },
+    cls = str("cls"),
 )
 
 fun JSONArray?.toUsers(): List<CUser> {

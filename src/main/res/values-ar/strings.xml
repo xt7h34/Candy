@@ -453,4 +453,24 @@
     <string name="banner_hint">حط صورة ورا اللوبات. بتظهر فوق بروفايلك حتى لو معندكش لوبات.</string>
     <string name="banner_choose">اختار صورة</string>
     <string name="banner_remove">إزالة البانر</string>
+    <string name="prof_share">مشاركة البروفايل</string>
+    <string name="prof_edit">تعديل الحساب</string>
+    <string name="set_updates">تحديثات التطبيق</string>
+    <string name="share_colour">اللون</string>
+    <string name="share_copy">نسخ الرابط</string>
+    <string name="share_copied">اتنسخ الرابط</string>
+    <string name="share_download">تنزيل</string>
+    <string name="share_saved">اتحفظت في الصور</string>
+    <string name="share_failed">معرفتش أحفظ الصورة</string>
+    <string name="edit_name">اسم الحساب</string>
+    <string name="edit_hash">الهاش</string>
+    <string name="edit_hash_note">الهاش جزء من حسابك ومش بيتغير لسه.</string>
+    <string name="edit_vibe">الفايب</string>
+    <string name="edit_banner">البانر</string>
+    <string name="edit_banner_set">فيه صورة</string>
+    <string name="edit_banner_none">مفيش بانر</string>
+    <string name="edit_tag">التاج</string>
+    <string name="edit_tag_hint">كلمة قصيرة جنب الهاش بلون تختاره. سيبها فاضية لو مش عايز.</string>
+    <string name="edit_class">التخصص</string>
+    <string name="edit_class_hint">تخصصك أو مجالك، بيظهر جنب تاريخ الانضمام.</string>
 </resources>

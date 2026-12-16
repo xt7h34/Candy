@@ -2,6 +2,7 @@ package com.candy
 
 import androidx.compose.foundation.ScrollState
 import androidx.compose.runtime.Stable
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.TransformOrigin
@@ -240,7 +241,12 @@ private fun LoopsHeader(
             BannerImage(bannerHash, net.token, banner, Modifier.matchParentSize())
             Box(
                 Modifier.matchParentSize().background(
-                    Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.22f), Color.Transparent, MaterialTheme.colorScheme.background.copy(alpha = 0.85f))),
+                    Brush.verticalGradient(
+                        0f to Color.Black.copy(alpha = 0.22f),
+                        0.45f to Color.Transparent,
+                        0.78f to MaterialTheme.colorScheme.background.copy(alpha = 0.7f),
+                        1f to MaterialTheme.colorScheme.background,
+                    ),
                 ),
             )
         }
@@ -336,7 +342,11 @@ private fun ProfileInfo(u: CUser) {
         FontWeight.SemiBold,
         badge = u.badge,
     )
-    Text(u.hash, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleMedium)
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(u.hash, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleMedium)
+        val tag = u.tagText
+        if (tag != null) TagPill(tag, u.tagColor)
+    }
     if (u.followsMe && !u.isMe) Muted(stringResource(R.string.prof_follows_you))
     val vibe = u.vibe
     Text(
@@ -346,7 +356,23 @@ private fun ProfileInfo(u: CUser) {
         color = if (vibe != null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
     )
     val joined = u.joinDate
-    if (joined != null) Muted(stringResource(R.string.prof_joined, joined))
+    val cls = u.cls
+    if (joined != null || cls != null) {
+        Muted(listOfNotNull(joined?.let { stringResource(R.string.prof_joined, it) }, cls).joinToString("  ·  "))
+    }
+}
+
+/** The small coloured word next to the hash. */
+@Composable
+internal fun TagPill(text: String, color: Int?) {
+    val c = if (color != null) Color(0xFF000000.toInt() or color) else MaterialTheme.colorScheme.primary
+    Box(
+        Modifier
+            .clip(CircleShape)
+            .background(c.copy(alpha = 0.16f))
+            .border(1.5.dp, c.copy(alpha = 0.55f), CircleShape)
+            .padding(horizontal = 12.dp, vertical = 3.dp),
+    ) { Text(text, color = c, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, maxLines = 1) }
 }
 
 /** Up to three friends you both have as followers, and an arrow to the full list. */
@@ -599,7 +625,7 @@ fun ProfileScreen(
 }
 
 @Composable
-private fun VibeDialog(initial: String, max: Int, onSave: (String) -> Unit, onClear: () -> Unit, onDismiss: () -> Unit) {
+internal fun VibeDialog(initial: String, max: Int, onSave: (String) -> Unit, onClear: () -> Unit, onDismiss: () -> Unit) {
     var text by remember { mutableStateOf(initial) }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -636,8 +662,8 @@ fun MeScreen(
     var me by remember { mutableStateOf<JSONObject?>(null) }
     var reload by remember { mutableStateOf(0) }
     var error by remember { mutableStateOf("") }
-    var editingVibe by remember { mutableStateOf(false) }
-    var editingBanner by remember { mutableStateOf(false) }
+    var editingProfile by remember { mutableStateOf(false) }
+    var sharing by remember { mutableStateOf(false) }
     var composing by remember { mutableStateOf(false) }
     var editingDrift by remember { mutableStateOf<Drift?>(null) }
 
@@ -690,51 +716,22 @@ fun MeScreen(
                 ErrorText(error) { reload++ }
                 ProfileInfo(u)
                 CountsRow(u, { onUsers("followers") }, { onUsers("following") })
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilledTonalButton(onClick = { editingVibe = true }, shape = CircleShape) {
-                        Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(Space.sm))
-                        Text(stringResource(R.string.prof_edit_vibe))
-                    }
-                    FilledTonalButton(onClick = { editingBanner = true }, shape = CircleShape) {
-                        Icon(Icons.Rounded.Image, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(Space.sm))
-                        Text(stringResource(R.string.banner_button))
-                    }
+                FilledTonalButton(onClick = { sharing = true }, shape = CircleShape) {
+                    Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(Space.sm))
+                    Text(stringResource(R.string.prof_share))
                 }
-                if (editingBanner) {
-                    BannerEditorDialog(
-                        net = net, myHash = u.hash, hasBanner = u.banner > 0L,
-                        onDismiss = { editingBanner = false },
-                        onChanged = { editingBanner = false; reload++ },
+                if (editingProfile) {
+                    EditProfileDialog(
+                        net = net, data = data, vibeMax = vibeMax,
+                        onDismiss = { editingProfile = false },
+                        onChanged = { reload++ },
                     )
                 }
+                if (sharing) ShareProfileDialog(net = net, user = u, onDismiss = { sharing = false })
 
                 PostsSection(net, null, reload + refreshKey, onOpenPost)
 
-                UpdateSection()
-
-                if (editingVibe) {
-                    VibeDialog(
-                        initial = u.vibe.orEmpty(),
-                        max = vibeMax,
-                        onSave = { text ->
-                            scope.launch {
-                                val r = net.post("/candy/vibe", JSONObject().put("text", text))
-                                editingVibe = false
-                                if (r.ok) reload++ else error = r.message(ctx)
-                            }
-                        },
-                        onClear = {
-                            scope.launch {
-                                val r = net.post("/candy/vibe/clear")
-                                editingVibe = false
-                                if (r.ok) reload++ else error = r.message(ctx)
-                            }
-                        },
-                        onDismiss = { editingVibe = false },
-                    )
-                }
                 if (composing) {
                     DriftComposer(
                         net = net,
@@ -755,5 +752,15 @@ fun MeScreen(
         }
     }
     SettingsMenuButton(onClick = onOpenSettings, modifier = Modifier.align(Alignment.TopEnd).padding(12.dp))
+    androidx.compose.material3.Surface(
+        onClick = { editingProfile = true },
+        shape = CircleShape,
+        color = Color.Black.copy(alpha = 0.35f),
+        modifier = Modifier.align(Alignment.TopStart).padding(12.dp).size(42.dp),
+    ) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Icon(Icons.Rounded.Edit, contentDescription = stringResource(R.string.prof_edit), tint = Color.White, modifier = Modifier.size(22.dp))
+        }
+    }
     }
 }
