@@ -67,6 +67,9 @@ fun EditProfileDialog(net: Net, data: JSONObject, vibeMax: Int, onDismiss: () ->
     val scope = rememberCoroutineScope()
     val u = data.toUser()
     var name by remember { mutableStateOf(u.name) }
+    var hashText by remember { mutableStateOf(u.hash.removePrefix("#")) }
+    val nextHashChange = data.optLong("hashNextChange", 0L)
+    val hashLocked = nextHashChange > System.currentTimeMillis()
     var tag by remember { mutableStateOf(u.tagText.orEmpty()) }
     var tagColor by remember { mutableStateOf(u.tagColor) }
     var cls by remember { mutableStateOf(u.cls.orEmpty()) }
@@ -82,7 +85,12 @@ fun EditProfileDialog(net: Net, data: JSONObject, vibeMax: Int, onDismiss: () ->
             var ok = true
             val newName = name.trim()
             if (newName.isNotEmpty() && newName != u.name) {
-                val r = net.post("/me/name", JSONObject().put("name", newName))
+                val r = net.post("/candy/name", JSONObject().put("name", newName))
+                if (!r.ok) { ok = false; error = r.message(ctx) }
+            }
+            val newHash = hashText.trim().removePrefix("#")
+            if (ok && !hashLocked && newHash.isNotEmpty() && newHash != u.hash.removePrefix("#")) {
+                val r = net.post("/candy/hash", JSONObject().put("hash", newHash))
                 if (!r.ok) { ok = false; error = r.message(ctx) }
             }
             if (ok) {
@@ -121,15 +129,25 @@ fun EditProfileDialog(net: Net, data: JSONObject, vibeMax: Int, onDismiss: () ->
                         value = name, onValueChange = { name = it.take(NAME_MAX) }, singleLine = true,
                         label = { Text(stringResource(R.string.edit_name)) }, modifier = Modifier.fillMaxWidth(),
                     )
-                    // the hash is part of the account, so it is only shown here
+                    // the hash can be changed once every two weeks; capital letters are fine, the bot makes them small
                     Column {
-                        Text(stringResource(R.string.edit_hash), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(u.hash, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
-                            val t = tag.trim()
-                            if (t.isNotEmpty()) TagPill(t, tagColor)
+                        OutlinedTextField(
+                            value = hashText, onValueChange = { hashText = it.take(30).filter { c -> !c.isWhitespace() } }, singleLine = true,
+                            enabled = !hashLocked, prefix = { Text("#") },
+                            label = { Text(stringResource(R.string.edit_hash)) },
+                            supportingText = {
+                                Text(
+                                    if (hashLocked) stringResource(R.string.edit_hash_locked, java.text.DateFormat.getDateInstance().format(java.util.Date(nextHashChange)))
+                                    else stringResource(R.string.edit_hash_note),
+                                )
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        val t = tag.trim()
+                        if (t.isNotEmpty()) {
+                            Spacer(Modifier.height(6.dp))
+                            TagPill(t, tagColor)
                         }
-                        Text(stringResource(R.string.edit_hash_note), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
 
                     EditRow(stringResource(R.string.edit_vibe), u.vibe ?: stringResource(R.string.prof_no_vibe)) { vibeOpen = true }

@@ -582,6 +582,7 @@ fun ProfileScreen(
                         if (drifts.isEmpty()) Muted(stringResource(R.string.prof_no_drifts))
                         for (d in drifts) DriftCard(d, net.token, null)
                     }
+                    HighlightsSection(net, u.hash, mine = false, reloadKey = reload)
                     PostsSection(net, u.hash, reload, onOpenPost)
                 }
                 if (confirmBlock) {
@@ -730,6 +731,7 @@ fun MeScreen(
                 }
                 if (sharing) ShareProfileDialog(net = net, user = u, onDismiss = { sharing = false })
 
+                HighlightsSection(net, u.hash, mine = true, reloadKey = reload + refreshKey)
                 PostsSection(net, null, reload + refreshKey, onOpenPost)
 
                 if (composing) {

@@ -464,7 +464,7 @@
     <string name="share_failed">Could not save the picture</string>
     <string name="edit_name">Account name</string>
     <string name="edit_hash">Hash</string>
-    <string name="edit_hash_note">The hash is part of your account and cannot be changed yet.</string>
+    <string name="edit_hash_note">You can change it once every two weeks. Capital letters are turned into small ones.</string>
     <string name="edit_vibe">Vibe</string>
     <string name="edit_banner">Banner</string>
     <string name="edit_banner_set">A picture is set</string>
@@ -473,4 +473,17 @@
     <string name="edit_tag_hint">A short word next to your hash, in the colour you pick. Leave empty for none.</string>
     <string name="edit_class">Class</string>
     <string name="edit_class_hint">Your field or specialty, shown next to the join date.</string>
+    <string name="edit_hash_locked">You can change your hash again on %1$s.</string>
+    <string name="hl_new">New</string>
+    <string name="hl_new_title">New highlight</string>
+    <string name="hl_edit_title">Edit highlight</string>
+    <string name="hl_name">Highlight name</string>
+    <string name="hl_pick">Choose the stages to keep</string>
+    <string name="hl_none">No live stages right now. Post a stage first, then save it here to keep it after 24 hours.</string>
+    <string name="hl_delete">Delete highlight</string>
+    <string name="hl_delete_confirm">Delete this highlight? The stages saved in it go away.</string>
+    <string name="scan_title">Scan a code</string>
+    <string name="scan_hint">Point the camera at a profile QR code</string>
+    <string name="scan_no_camera">Allow the camera to scan a code</string>
+    <string name="scan_not_profile">This code is not a profile</string>
 </resources>

@@ -19,6 +19,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import android.graphics.Bitmap
 import android.net.Uri
+import org.json.JSONArray
 import android.widget.VideoView
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -110,7 +111,7 @@ fun StoriesRow(token: String, groups: List<StoryGroup>, onOpen: (String) -> Unit
 
 /** Full-screen stage: tap the right side for the next one, the left for the previous one. Photos last 5 seconds; videos play through. */
 @Composable
-fun StoryViewer(net: Net, hash: String, onBack: () -> Unit) {
+fun StoryViewer(net: Net, hash: String, onBack: () -> Unit, highlightId: String? = null) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var group by remember { mutableStateOf<StoryGroup?>(null) }
@@ -124,6 +125,19 @@ fun StoryViewer(net: Net, hash: String, onBack: () -> Unit) {
     var retry by remember { mutableStateOf(0) }
 
     LaunchedEffect(hash, retry) {
+        if (highlightId != null) {
+            // a highlight: saved stages of one person, kept after their 24 hours
+            val h = net.get("/candy/highlight?id=" + Uri.encode(highlightId))
+            if (h.ok && h.body != null) {
+                val o = h.body!!
+                val asGroup = JSONObject().put("owner", o.optJSONObject("owner")).put("mine", false).put("allSeen", true).put("items", o.optJSONArray("items"))
+                val found = JSONArray().put(asGroup).toStoryGroups().firstOrNull()
+                if (found == null || found.items.isEmpty()) onBack() else { group = found; index = 0 }
+            } else {
+                error = h.message(ctx)
+            }
+            return@LaunchedEffect
+        }
         val r = net.get("/candy/stories")
         if (r.ok) {
             val found = r.body?.optJSONArray("groups").toStoryGroups()
@@ -167,7 +181,7 @@ fun StoryViewer(net: Net, hash: String, onBack: () -> Unit) {
         } else {
             bmp = MediaCache.load(net.token, current.id, false)
         }
-        if (g != null && !g.mine) net.post("/candy/story/seen", JSONObject().put("id", current.id))
+        if (g != null && !g.mine && highlightId == null) net.post("/candy/story/seen", JSONObject().put("id", current.id))
     }
 
     // photos move on by themselves after a few seconds, and wait while you hold the picture and carry on from where they stopped

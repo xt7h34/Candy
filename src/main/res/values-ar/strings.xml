@@ -464,7 +464,7 @@
     <string name="share_failed">معرفتش أحفظ الصورة</string>
     <string name="edit_name">اسم الحساب</string>
     <string name="edit_hash">الهاش</string>
-    <string name="edit_hash_note">الهاش جزء من حسابك ومش بيتغير لسه.</string>
+    <string name="edit_hash_note">تقدر تغيره مرة كل أسبوعين. الحروف الكبيرة بتتحول لصغيرة.</string>
     <string name="edit_vibe">الفايب</string>
     <string name="edit_banner">البانر</string>
     <string name="edit_banner_set">فيه صورة</string>
@@ -473,4 +473,17 @@
     <string name="edit_tag_hint">كلمة قصيرة جنب الهاش بلون تختاره. سيبها فاضية لو مش عايز.</string>
     <string name="edit_class">التخصص</string>
     <string name="edit_class_hint">تخصصك أو مجالك، بيظهر جنب تاريخ الانضمام.</string>
+    <string name="edit_hash_locked">تقدر تغير الهاش تاني يوم %1$s.</string>
+    <string name="hl_new">جديد</string>
+    <string name="hl_new_title">هايلايت جديد</string>
+    <string name="hl_edit_title">تعديل الهايلايت</string>
+    <string name="hl_name">اسم الهايلايت</string>
+    <string name="hl_pick">اختار الستوريز اللي تحتفظ بيها</string>
+    <string name="hl_none">مفيش ستوريز شغالة دلوقتي. انشر ستوري الأول وبعدين احفظها هنا عشان تفضل بعد 24 ساعة.</string>
+    <string name="hl_delete">حذف الهايلايت</string>
+    <string name="hl_delete_confirm">تحذف الهايلايت ده؟ الستوريز المحفوظة فيه هتتمسح.</string>
+    <string name="scan_title">امسح كود</string>
+    <string name="scan_hint">وجّه الكاميرا على كود QR بتاع بروفايل</string>
+    <string name="scan_no_camera">اسمح بالكاميرا عشان تمسح كود</string>
+    <string name="scan_not_profile">الكود ده مش بروفايل</string>
 </resources>

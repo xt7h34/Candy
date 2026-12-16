@@ -6,6 +6,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.net.Uri
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.RectF
@@ -37,6 +38,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -197,6 +199,7 @@ fun ShareProfileDialog(net: Net, user: CUser, onDismiss: () -> Unit) {
     val link = remember(user.hash) { profileLink(user.hash) }
     val cells = remember(link) { runCatching { qrCells(link) }.getOrNull() }
     var palette by remember { mutableStateOf(0) }
+    var scanning by remember { mutableStateOf(false) }
     val colors = SHARE_GRADIENTS[palette % SHARE_GRADIENTS.size]
     val measurer = rememberTextMeasurer()
 
@@ -216,6 +219,9 @@ fun ShareProfileDialog(net: Net, user: CUser, onDismiss: () -> Unit) {
                             .clickable { palette++ }
                             .padding(horizontal = 24.dp, vertical = 8.dp),
                     ) { Text(stringResource(R.string.share_colour), color = Color.White, fontWeight = FontWeight.Bold, letterSpacing = 2.sp) }
+                    Box(Modifier.size(44.dp).clip(CircleShape).clickable { scanning = true }.align(Alignment.CenterEnd), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Rounded.QrCodeScanner, contentDescription = stringResource(R.string.scan_title), tint = Color.White, modifier = Modifier.size(28.dp))
+                    }
                 }
                 Spacer(Modifier.weight(1f))
                 Column(
@@ -262,6 +268,21 @@ fun ShareProfileDialog(net: Net, user: CUser, onDismiss: () -> Unit) {
                 Spacer(Modifier.weight(1.4f))
             }
         }
+    }
+
+    if (scanning) {
+        QrScannerDialog(
+            onResult = { text ->
+                scanning = false
+                if (text.startsWith("lollipop://u/")) {
+                    ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(text)).setPackage(ctx.packageName))
+                    onDismiss()
+                } else {
+                    Toast.makeText(ctx, ctx.getString(R.string.scan_not_profile), Toast.LENGTH_SHORT).show()
+                }
+            },
+            onDismiss = { scanning = false },
+        )
     }
 }
 
