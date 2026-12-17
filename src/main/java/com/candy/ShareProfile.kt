@@ -80,7 +80,16 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** The link inside the QR code and the one that is shared: it opens the app on this profile. */
-fun profileLink(hash: String) = "lollipop://u/" + bareHash(hash)
+const val SHARE_HOST = "xt7h34.github.io"
+
+fun profileLink(hash: String) = "https://$SHARE_HOST/?u=" + bareHash(hash)
+
+/** True for a profile link from this app: the web link or the older lollipop:// one. */
+fun isProfileLink(text: String): Boolean {
+    val u = runCatching { Uri.parse(text.trim()) }.getOrNull() ?: return false
+    return (u.scheme == "https" && u.host == SHARE_HOST && !u.getQueryParameter("u").isNullOrBlank()) ||
+        (u.scheme == "lollipop" && u.host == "u")
+}
 
 private val SHARE_GRADIENTS = listOf(
     listOf(Color(0xFFFFD60A), Color(0xFFFF7A18), Color(0xFFFF1F6D)),
@@ -274,8 +283,8 @@ fun ShareProfileDialog(net: Net, user: CUser, onDismiss: () -> Unit) {
         QrScannerDialog(
             onResult = { text ->
                 scanning = false
-                if (text.startsWith("lollipop://u/")) {
-                    ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(text)).setPackage(ctx.packageName))
+                if (isProfileLink(text)) {
+                    ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(text.trim())).setPackage(ctx.packageName))
                     onDismiss()
                 } else {
                     Toast.makeText(ctx, ctx.getString(R.string.scan_not_profile), Toast.LENGTH_SHORT).show()

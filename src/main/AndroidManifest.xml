@@ -30,7 +30,14 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- A shared profile (the QR code): lollipop://u/<hash> -->
+            <!-- A shared profile as a web link: https://xt7h34.github.io/?u=<hash> (opens the app straight away once it is verified) -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="xt7h34.github.io" android:path="/" />
+            </intent-filter>
+            <!-- The older shared-profile link: lollipop://u/<hash> -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />

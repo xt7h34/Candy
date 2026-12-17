@@ -123,11 +123,15 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-/** A shared profile link: lollipop://u/<hash> */
+/** A shared profile link: https://xt7h34.github.io/?u=<hash> (or the older lollipop://u/<hash>) */
 private fun profileFromLink(i: Intent?): String? {
     val d = i?.data ?: return null
-    if (d.scheme != "lollipop" || d.host != "u") return null
-    val h = d.pathSegments.firstOrNull()?.trim().orEmpty()
+    val raw = when {
+        d.scheme == "https" && d.host == "xt7h34.github.io" -> d.getQueryParameter("u")
+        d.scheme == "lollipop" && d.host == "u" -> d.pathSegments.firstOrNull()
+        else -> null
+    }
+    val h = raw?.trim().orEmpty()
     return if (Regex("^[A-Za-z0-9_\\-]{1,24}$").matches(h)) "@profile:" + h else null
 }
 
