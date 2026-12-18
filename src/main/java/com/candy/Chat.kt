@@ -157,6 +157,8 @@ private class ChatThread(
     val verified: Boolean = false,
     val badge: Badge? = null,
     val muted: Boolean = false,
+    val group: Boolean = false,      // a group chat: its hash is "@group:<id>"
+    val at: Long = 0L,               // time of the last message, to order private chats and groups together
 )
 
 private data class ChatMsg(
@@ -201,7 +203,7 @@ private const val EDIT_WINDOW_MS = 15 * 60 * 1000L
 
 /** One result of searching inside a chat. */
 private class SearchHit(val n: Int, val mine: Boolean, val text: String, val at: Long)
-private val QUICK_REACTIONS = listOf("❤️", "😂", "😮", "😢", "👍", "🔥")
+internal val QUICK_REACTIONS = listOf("❤️", "😂", "😮", "😢", "👍", "🔥")
 private val MORE_REACTIONS = listOf(
     "❤️", "😂", "😮", "😢", "👍", "🔥", "😍", "🥰", "😘", "😎", "🤔", "😅",
     "🙏", "👏", "🎉", "💯", "😭", "😡", "🤣", "😴", "👎", "💔", "✨", "🙌",
@@ -303,9 +305,10 @@ fun ChatsScreen(
     var muteTargets by remember { mutableStateOf<Set<String>?>(null) }
     var deleteTargets by remember { mutableStateOf<Set<String>?>(null) }
     var newMessage by remember { mutableStateOf(false) }
+    var newGroup by remember { mutableStateOf(false) }
     var tick by remember { mutableStateOf(0) }
 
-    fun parseThreads(arr: org.json.JSONArray?): List<ChatThread> {
+    fun parseThreads(arr: org.json.JSONArray?, groups: org.json.JSONArray? = null): List<ChatThread> {
         val out = ArrayList<ChatThread>()
         if (arr != null) {
             for (i in 0 until arr.length()) {
@@ -324,11 +327,55 @@ fun ChatsScreen(
                         verified = peer?.optBoolean("verified") == true,
                         badge = peer?.optJSONObject("badge").toBadge(),
                         muted = o.optBoolean("muted"),
+                        at = o.optJSONObject("last")?.optLong("at") ?: 0L,
                     ),
                 )
             }
         }
-        return out
+        if (groups != null) {
+            for (i in 0 until groups.length()) {
+                val o = groups.optJSONObject(i) ?: continue
+                val id = o.optString("id")
+                if (id.isEmpty()) continue
+                val last = o.optJSONObject("last")
+                val kind = last?.optString("kind").orEmpty()
+                val mine = last?.optBoolean("mine") == true
+                val rawText = last?.optString("text").orEmpty()
+                val senderName = last?.optJSONObject("sender")?.optString("name").orEmpty()
+                val previewText: String
+                val previewKind: String
+                if (kind == "sys") {
+                    previewText = groupSysText(
+                        ctx, last?.optString("sys").orEmpty(), last?.optString("value").orEmpty(), mine,
+                        last?.optJSONObject("actor")?.optString("name").orEmpty(), last?.optJSONObject("target")?.optString("name").orEmpty(),
+                    )
+                    previewKind = "text"
+                } else if (kind == "text" && rawText.isNotEmpty()) {
+                    val who = if (mine) ctx.getString(R.string.group_you) else senderName
+                    previewText = if (who.isBlank()) rawText else who + ": " + rawText
+                    previewKind = "text"
+                } else {
+                    previewText = rawText
+                    previewKind = if (kind == "deleted") "text" else kind
+                }
+                out.add(
+                    ChatThread(
+                        name = o.optString("name"),
+                        hash = "@group:" + id,
+                        lastText = previewText,
+                        lastKind = previewKind,
+                        lastDeleted = last?.optBoolean("deleted") == true,
+                        nick = "",
+                        lastSeen = false,
+                        unread = o.optInt("unread"),
+                        muted = o.optBoolean("muted"),
+                        group = true,
+                        at = last?.optLong("at") ?: 0L,
+                    ),
+                )
+            }
+        }
+        return if (groups != null && groups.length() > 0) out.sortedByDescending { it.at } else out
     }
 
     // the inbox as it was last time, on screen at once; the fresh one replaces it a moment later
@@ -336,7 +383,7 @@ fun ChatsScreen(
         if (threads.isEmpty()) {
             val saved = net.peek("/candy/dm/inbox")
             if (saved != null && threads.isEmpty()) {
-                threads = parseThreads(saved.optJSONArray("threads"))
+                threads = parseThreads(saved.optJSONArray("threads"), saved.optJSONArray("groups"))
                 loading = false
             }
         }
@@ -354,7 +401,7 @@ fun ChatsScreen(
         }
         loading = false
         if (r.ok) {
-            threads = parseThreads(r.body?.optJSONArray("threads"))
+            threads = parseThreads(r.body?.optJSONArray("threads"), r.body?.optJSONArray("groups"))
             error = ""
         } else {
             error = r.message(ctx)
@@ -380,15 +427,22 @@ fun ChatsScreen(
     // value: true = until I unmute, false = unmute now, a number = until that time (milliseconds)
     fun applyMute(hashes: Set<String>, value: Any) {
         scope.launch {
-            for (h in hashes) net.post("/candy/dm/settings", JSONObject().put("hash", bareHash(h)).put("mute", value))
+            for (h in hashes) {
+                if (h.startsWith("@group:")) {
+                    net.post("/candy/group/settings", JSONObject().put("gid", h.removePrefix("@group:")).put("mute", value))
+                } else {
+                    net.post("/candy/dm/settings", JSONObject().put("hash", bareHash(h)).put("mute", value))
+                }
+            }
             exitSelection()
             tick++
         }
     }
     fun deleteChats(hashes: Set<String>) {
         scope.launch {
-            for (h in hashes) net.post("/candy/dm/clear", JSONObject().put("hash", bareHash(h)))
-            threads = threads.filter { it.hash !in hashes }
+            // a group is not deleted from the list: leaving it is done from its info screen
+            for (h in hashes) if (!h.startsWith("@group:")) net.post("/candy/dm/clear", JSONObject().put("hash", bareHash(h)))
+            threads = threads.filter { it.hash !in hashes || it.group }
             exitSelection()
             tick++
         }
@@ -455,12 +509,21 @@ fun ChatsScreen(
         )
     }
 
+    if (newGroup) {
+        NewGroupScreen(
+            net = net,
+            onBack = { newGroup = false },
+            onCreated = { gid -> newGroup = false; tick++; onOpenChat("@group:" + gid) },
+        )
+        return
+    }
     if (newMessage) {
         NewMessageScreen(
             net = net,
             onBack = { newMessage = false },
             onOpenChat = { newMessage = false; onOpenChat(it) },
             onOpenAi = { newMessage = false; onOpenAi() },
+            onNewGroup = { newMessage = false; newGroup = true },
         )
         return
     }
@@ -600,7 +663,7 @@ fun ChatsScreen(
                                 tint = if (picked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        Avatar(t.hash, net.token, 56.dp)
+                        if (t.group) GroupAvatar(56.dp) else Avatar(t.hash, net.token, 56.dp)
                         Column(Modifier.weight(1f)) {
                             NameWithBadge(t.nick.ifBlank { t.name.ifBlank { t.hash } }, t.verified, MaterialTheme.typography.titleSmall, FontWeight.Bold, t.badge)
                             val previewIcon: ImageVector? = when {
@@ -666,10 +729,12 @@ fun ChatsScreen(
                             text = { Text(stringResource(if (t.muted) R.string.chat_unmute else R.string.chat_mute)) },
                             onClick = { menuFor = null; if (t.muted) applyMute(setOf(t.hash), false) else muteTargets = setOf(t.hash) },
                         )
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.chat_delete), color = MaterialTheme.colorScheme.error) },
-                            onClick = { menuFor = null; deleteTargets = setOf(t.hash) },
-                        )
+                        if (!t.group) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.chat_delete), color = MaterialTheme.colorScheme.error) },
+                                onClick = { menuFor = null; deleteTargets = setOf(t.hash) },
+                            )
+                        }
                     }
                 }
             }
@@ -2110,7 +2175,7 @@ private fun ForwardDialog(net: Net, m: ChatMsg, onDismiss: () -> Unit) {
 
 /** The quick reactions in one row, with a plus for the rest. */
 @Composable
-private fun ReactionRow(onPick: (String) -> Unit, onMore: () -> Unit) {
+internal fun ReactionRow(onPick: (String) -> Unit, onMore: () -> Unit) {
     Surface(
         shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -2178,7 +2243,7 @@ private fun ExtraMenuItems(
 }
 
 @Composable
-private fun EmojiPickerDialog(onPick: (String) -> Unit, onDismiss: () -> Unit) {
+internal fun EmojiPickerDialog(onPick: (String) -> Unit, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.msg_react_more)) },
@@ -2266,11 +2331,11 @@ private fun SearchResults(hits: List<SearchHit>, peerName: String, onPick: (Int)
 }
 
 /** The day a time falls on, on this phone's clock, counted from 1970. Two times on the same day give the same number. */
-private fun dayOf(at: Long): Long = (at + TimeZone.getDefault().getOffset(at)) / 86_400_000L
+internal fun dayOf(at: Long): Long = (at + TimeZone.getDefault().getOffset(at)) / 86_400_000L
 
 /** The little label between messages when the day changes: Today, Yesterday, or the date. */
 @Composable
-private fun DayChip(at: Long) {
+internal fun DayChip(at: Long) {
     val label = when {
         DateUtils.isToday(at) -> stringResource(R.string.chat_today)
         DateUtils.isToday(at + DateUtils.DAY_IN_MILLIS) -> stringResource(R.string.chat_yesterday)
@@ -2290,7 +2355,7 @@ private fun DayChip(at: Long) {
 
 /** What you are editing or replying to, above the box you write in: a rose line on the side, a title, the words, and a close. */
 @Composable
-private fun ComposerNote(icon: ImageVector, title: String, text: String, onClose: () -> Unit) {
+internal fun ComposerNote(icon: ImageVector, title: String, text: String, onClose: () -> Unit) {
     Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
         Row(Modifier.height(IntrinsicSize.Min), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.width(4.dp).fillMaxHeight().background(MaterialTheme.colorScheme.primary))

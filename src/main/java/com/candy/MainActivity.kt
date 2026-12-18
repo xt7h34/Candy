@@ -240,6 +240,8 @@ sealed class Dest {
     class Story(val hash: String) : Dest()
     class Chat(val hash: String) : Dest()
     class ChatSettings(val hash: String) : Dest()
+    class Group(val gid: String) : Dest()
+    class GroupInfo(val gid: String) : Dest()
     object AiChat : Dest()
     object AiMemory : Dest()
     object Camera : Dest()
@@ -289,7 +291,13 @@ fun Shell(session: Session, net: Net, openChat: String?, onChatOpened: () -> Uni
         val h = openChat ?: return@LaunchedEffect
         stack.clear()
         // "@profile:<hash>" comes from a notification about a person (a new follower, a new track or story); anything else is a chat
-        if (h.startsWith("@profile:")) stack.add(Dest.Profile(h.removePrefix("@profile:"))) else stack.add(Dest.Chat(h))
+        if (h.startsWith("@profile:")) {
+            stack.add(Dest.Profile(h.removePrefix("@profile:")))
+        } else if (h.startsWith("@group:")) {
+            stack.add(Dest.Group(h.removePrefix("@group:")))
+        } else {
+            stack.add(Dest.Chat(h))
+        }
         onChatOpened()
     }
 
@@ -376,7 +384,7 @@ fun Shell(session: Session, net: Net, openChat: String?, onChatOpened: () -> Uni
         top is Dest.Story || top is Dest.LoopPlayer || top is Dest.FlareView
 
     // the floating bar is on every screen except the chat and the new-track form, which have a keyboard
-    val showBar = !fullScreen && (top == null || !(top is Dest.Chat || top is Dest.AiChat || top is Dest.AiMemory || top is Dest.NewPost))
+    val showBar = !fullScreen && (top == null || !(top is Dest.Chat || top is Dest.Group || top is Dest.GroupInfo || top is Dest.AiChat || top is Dest.AiMemory || top is Dest.NewPost))
     // what Candy can tell about where you are, for "ask about this screen" in her quick chat
     val screenLabel = if (top == null) {
         stringResource(
@@ -538,6 +546,23 @@ fun Shell(session: Session, net: Net, openChat: String?, onChatOpened: () -> Uni
                                 onFlare = { h -> openCamera("flare", h) },
                             )
                             is Dest.ChatSettings -> ChatSettingsScreen(net, top.hash, back, ::openProfile)
+                            is Dest.Group -> GroupChatScreen(
+                                net = net,
+                                gid = top.gid,
+                                onBack = back,
+                                onOpenProfile = ::openProfile,
+                                onOpenInfo = { stack.add(Dest.GroupInfo(top.gid)) },
+                            )
+                            is Dest.GroupInfo -> GroupInfoScreen(
+                                net = net,
+                                gid = top.gid,
+                                onBack = back,
+                                onOpenProfile = ::openProfile,
+                                onLeft = {
+                                    stack.removeAt(stack.lastIndex)
+                                    if (stack.lastOrNull() is Dest.Group) stack.removeAt(stack.lastIndex)
+                                },
+                            )
                             Dest.AiChat -> AiChatScreen(net, back, onOpenMemory = { stack.add(Dest.AiMemory) })
                             Dest.AiMemory -> AiMemoryScreen(net, back)
                             Dest.Memories -> MemoriesScreen(
@@ -630,7 +655,7 @@ fun Shell(session: Session, net: Net, openChat: String?, onChatOpened: () -> Uni
                             3 -> ChatsScreen(
                                 net = net,
                                 refreshKey = refreshTick,
-                                onOpenChat = { stack.add(Dest.Chat(it)) },
+                                onOpenChat = { stack.add(if (it.startsWith("@group:")) Dest.Group(it.removePrefix("@group:")) else Dest.Chat(it)) },
                                 onOpenFlare = { stack.add(Dest.FlareView(it)) },
                                 onSendFlare = { openCamera("flare", it) },
                                 onOpenAi = { stack.add(Dest.AiChat) },
@@ -662,7 +687,7 @@ fun Shell(session: Session, net: Net, openChat: String?, onChatOpened: () -> Uni
                 CandyFloatingHost(
                     net = net,
                     visible = !fullScreen &&
-                        !(top is Dest.Chat || top is Dest.ChatSettings || top is Dest.AiChat || top is Dest.AiMemory || top is Dest.NewPost) &&
+                        !(top is Dest.Chat || top is Dest.ChatSettings || top is Dest.Group || top is Dest.GroupInfo || top is Dest.AiChat || top is Dest.AiMemory || top is Dest.NewPost) &&
                         !(top == null && tab == 3),
                     screenLabel = screenLabel,
                     bottomInset = barInset,

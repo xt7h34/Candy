@@ -102,7 +102,12 @@ object ChatImageCache {
             }
         }
 
-        val path = "/candy/dm/image?hash=" + Uri.encode(bareHash(peerHash)) + "&n=" + n
+        // a group picture is asked for with "group:<id>" in the place of the hash
+        val path = if (peerHash.startsWith("group:")) {
+            "/candy/group/image?gid=" + Uri.encode(peerHash.removePrefix("group:")) + "&n=" + n
+        } else {
+            "/candy/dm/image?hash=" + Uri.encode(bareHash(peerHash)) + "&n=" + n
+        }
         val r = CandyApi.fetchBytes(path, token)
         val bytes = r.bytes
         if (r.status !in 200..299 || bytes == null || bytes.isEmpty()) return null

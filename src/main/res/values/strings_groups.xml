@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="group_you">You</string>
+    <string name="group_new_title">New group</string>
+    <string name="group_create">Create</string>
+    <string name="group_name_hint">Group name</string>
+    <string name="group_selected">%1$d selected</string>
+    <string name="group_add_members">Add members</string>
+    <string name="group_add">Add</string>
+    <string name="group_typing">%1$s is typing…</string>
+    <string name="group_members_count">%1$d members</string>
+    <string name="group_gone">This group is not available anymore</string>
+    <string name="group_load_older">Earlier messages</string>
+    <string name="group_view_profile">View profile</string>
+    <string name="group_delete_msg_title">Delete this message?</string>
+    <string name="group_delete_msg_text">It will be deleted for everyone in the group.</string>
+    <string name="group_info">Group info</string>
+    <string name="group_rename">Rename group</string>
+    <string name="group_mute">Mute notifications</string>
+    <string name="group_manage_title">Who can add and remove members</string>
+    <string name="group_manage_admins">The owner and admins</string>
+    <string name="group_manage_all">Everyone</string>
+    <string name="group_members_title">Members</string>
+    <string name="group_role_owner">Owner</string>
+    <string name="group_role_admin">Admin</string>
+    <string name="group_make_admin">Make admin</string>
+    <string name="group_remove_admin">Remove as admin</string>
+    <string name="group_remove_member">Remove from group</string>
+    <string name="group_remove_confirm">Remove %1$s from the group?</string>
+    <string name="group_leave">Leave group</string>
+    <string name="group_leave_confirm">Leave \"%1$s\"? You will not get its messages anymore.</string>
+    <string name="group_sys_create">%1$s created the group \"%2$s\"</string>
+    <string name="group_sys_add">%1$s added %2$s</string>
+    <string name="group_sys_remove">%1$s removed %2$s</string>
+    <string name="group_sys_leave">%1$s left</string>
+    <string name="group_sys_rename">%1$s renamed the group to \"%2$s\"</string>
+    <string name="group_sys_role_admin">%1$s made %2$s an admin</string>
+    <string name="group_sys_role_member">%1$s removed %2$s as admin</string>
+    <string name="group_sys_role_owner">%1$s is now the owner</string>
+    <string name="group_sys_manage_all">%1$s let everyone add and remove members</string>
+    <string name="group_sys_manage_admins">%1$s limited adding and removing members to admins</string>
+</resources>

@@ -375,7 +375,12 @@ fun VoiceBubble(net: Net, peerHash: String, n: Int, ms: Long, color: Color) {
                         val f = File(ctx.cacheDir, "vm_" + safe + "_" + n + ".m4a")
                         if (!f.exists()) {
                             loading = true
-                            val r = CandyApi.fetchBytes("/candy/dm/voice?hash=" + Uri.encode(bareHash(peerHash)) + "&n=" + n, net.token)
+                            val voicePath = if (peerHash.startsWith("group:")) {
+                                "/candy/group/voice?gid=" + Uri.encode(peerHash.removePrefix("group:")) + "&n=" + n
+                            } else {
+                                "/candy/dm/voice?hash=" + Uri.encode(bareHash(peerHash)) + "&n=" + n
+                            }
+                            val r = CandyApi.fetchBytes(voicePath, net.token)
                             val bytes = r.bytes
                             if (r.status in 200..299 && bytes != null && bytes.isNotEmpty()) {
                                 withContext(Dispatchers.IO) { f.writeBytes(bytes) }

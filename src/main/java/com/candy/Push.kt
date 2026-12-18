@@ -172,6 +172,10 @@ object Push {
             showSocial(ctx, data)
             return
         }
+        if (data["type"] == "group") {
+            showGroup(ctx, data)
+            return
+        }
         if (data["type"] != "dm") return
         val hash = bareHash(data["hash"].orEmpty())
         if (hash.isEmpty()) return
@@ -198,6 +202,44 @@ object Push {
             .build()
         try {
             NotificationManagerCompat.from(ctx).notify(hash.hashCode(), note)
+        } catch (e: SecurityException) {
+            // notifications are not allowed on this phone
+        }
+    }
+
+    /** A new message in a group: the title is the group, the text is "who: what". */
+    private fun showGroup(ctx: Context, data: Map<String, String>) {
+        val gid = data["gid"].orEmpty()
+        if (gid.isEmpty()) return
+        val key = "group:" + gid
+        if (PushState.foreground && PushState.openChat == key) return
+        if (!NotificationManagerCompat.from(ctx).areNotificationsEnabled()) return
+        ensureChannel(ctx)
+        val name = data["name"].orEmpty().ifBlank { ctx.getString(R.string.new_group) }
+        val sender = data["sender"].orEmpty()
+        val said = data["preview"].orEmpty()
+        val preview = when {
+            said.isBlank() -> ctx.getString(R.string.push_new_message)
+            sender.isBlank() -> said
+            else -> sender + ": " + said
+        }
+        val open = Intent(ctx, MainActivity::class.java)
+            .putExtra(EXTRA_CHAT, "@group:" + gid)
+            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        val pending = PendingIntent.getActivity(ctx, key.hashCode(), open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val note = NotificationCompat.Builder(ctx, CHANNEL)
+            .setSmallIcon(R.drawable.ic_notification_candy)
+            .setColor(0xFFE9788C.toInt())
+            .setContentTitle(name)
+            .setContentText(preview)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(preview))
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .setContentIntent(pending)
+            .build()
+        try {
+            NotificationManagerCompat.from(ctx).notify(key.hashCode(), note)
         } catch (e: SecurityException) {
             // notifications are not allowed on this phone
         }

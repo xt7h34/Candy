@@ -46,11 +46,11 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 
 /**
- * "New message": search a person by name or #hash, start a group (soon) or talk to Candy,
+ * "New message": search a person by name or #hash, start a group or talk to Candy,
  * and below it the people you follow, with Candy first.
  */
 @Composable
-fun NewMessageScreen(net: Net, onBack: () -> Unit, onOpenChat: (String) -> Unit, onOpenAi: () -> Unit) {
+fun NewMessageScreen(net: Net, onBack: () -> Unit, onOpenChat: (String) -> Unit, onOpenAi: () -> Unit, onNewGroup: () -> Unit = {}) {
     BackHandler { onBack() }
     var query by remember { mutableStateOf("") }
     var following by remember { mutableStateOf<List<CUser>>(emptyList()) }
@@ -104,7 +104,7 @@ fun NewMessageScreen(net: Net, onBack: () -> Unit, onOpenChat: (String) -> Unit,
         }
         LazyColumn(contentPadding = PaddingValues(bottom = LocalBarInset.current + 16.dp), modifier = Modifier.fillMaxSize()) {
             if (q.isEmpty()) {
-                item { NewMessageAction(Icons.Rounded.Group, stringResource(R.string.new_group), stringResource(R.string.new_group_soon), null) }
+                item { NewMessageAction(Icons.Rounded.Group, stringResource(R.string.new_group), null, onNewGroup) }
                 item { NewMessageAction(Icons.Rounded.AutoAwesome, stringResource(R.string.new_ai), null, onOpenAi) }
                 item {
                     Text(

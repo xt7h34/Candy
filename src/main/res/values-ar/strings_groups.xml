@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="group_you">أنت</string>
+    <string name="group_new_title">جروب جديد</string>
+    <string name="group_create">إنشاء</string>
+    <string name="group_name_hint">اسم الجروب</string>
+    <string name="group_selected">تم اختيار %1$d</string>
+    <string name="group_add_members">إضافة أعضاء</string>
+    <string name="group_add">إضافة</string>
+    <string name="group_typing">%1$s بيكتب…</string>
+    <string name="group_members_count">%1$d عضو</string>
+    <string name="group_gone">الجروب ده مش متاح تاني</string>
+    <string name="group_load_older">رسايل أقدم</string>
+    <string name="group_view_profile">عرض البروفايل</string>
+    <string name="group_delete_msg_title">حذف الرسالة؟</string>
+    <string name="group_delete_msg_text">هتتحذف عند كل أعضاء الجروب.</string>
+    <string name="group_info">معلومات الجروب</string>
+    <string name="group_rename">تغيير اسم الجروب</string>
+    <string name="group_mute">كتم الإشعارات</string>
+    <string name="group_manage_title">مين يقدر يضيف ويشيل أعضاء</string>
+    <string name="group_manage_admins">المنشئ والأدمنز</string>
+    <string name="group_manage_all">الكل</string>
+    <string name="group_members_title">الأعضاء</string>
+    <string name="group_role_owner">المنشئ</string>
+    <string name="group_role_admin">أدمن</string>
+    <string name="group_make_admin">ترقية لأدمن</string>
+    <string name="group_remove_admin">إزالة الأدمن</string>
+    <string name="group_remove_member">إزالة من الجروب</string>
+    <string name="group_remove_confirm">إزالة %1$s من الجروب؟</string>
+    <string name="group_leave">الخروج من الجروب</string>
+    <string name="group_leave_confirm">الخروج من \"%1$s\"؟ مش هتستلم رسايله تاني.</string>
+    <string name="group_sys_create">%1$s أنشأ الجروب \"%2$s\"</string>
+    <string name="group_sys_add">%1$s أضاف %2$s</string>
+    <string name="group_sys_remove">%1$s أزال %2$s</string>
+    <string name="group_sys_leave">%1$s خرج من الجروب</string>
+    <string name="group_sys_rename">%1$s غيّر اسم الجروب إلى \"%2$s\"</string>
+    <string name="group_sys_role_admin">%1$s رقّى %2$s لأدمن</string>
+    <string name="group_sys_role_member">%1$s شال %2$s من الأدمنز</string>
+    <string name="group_sys_role_owner">%1$s بقى منشئ الجروب</string>
+    <string name="group_sys_manage_all">%1$s سمح للكل بإضافة وإزالة الأعضاء</string>
+    <string name="group_sys_manage_admins">%1$s حصر إضافة وإزالة الأعضاء في المنشئ والأدمنز</string>
+</resources>
