@@ -126,6 +126,13 @@ class MainActivity : ComponentActivity() {
 /** A shared profile link: https://xt7h34.github.io/?u=<hash> (or the older lollipop://u/<hash>) */
 private fun profileFromLink(i: Intent?): String? {
     val d = i?.data ?: return null
+    // a group invite: https://xt7h34.github.io/?g=<code> or lollipop://g/<code>
+    val invite = when {
+        d.scheme == "https" && d.host == "xt7h34.github.io" -> d.getQueryParameter("g")
+        d.scheme == "lollipop" && d.host == "g" -> d.pathSegments.firstOrNull()
+        else -> null
+    }?.trim().orEmpty()
+    if (Regex("^[A-Za-z0-9_\\-]{8,32}$").matches(invite)) return "@join:" + invite
     val raw = when {
         d.scheme == "https" && d.host == "xt7h34.github.io" -> d.getQueryParameter("u")
         d.scheme == "lollipop" && d.host == "u" -> d.pathSegments.firstOrNull()
@@ -242,6 +249,7 @@ sealed class Dest {
     class ChatSettings(val hash: String) : Dest()
     class Group(val gid: String) : Dest()
     class GroupInfo(val gid: String) : Dest()
+    class JoinGroup(val code: String) : Dest()
     object AiChat : Dest()
     object AiMemory : Dest()
     object Camera : Dest()
@@ -295,6 +303,8 @@ fun Shell(session: Session, net: Net, openChat: String?, onChatOpened: () -> Uni
             stack.add(Dest.Profile(h.removePrefix("@profile:")))
         } else if (h.startsWith("@group:")) {
             stack.add(Dest.Group(h.removePrefix("@group:")))
+        } else if (h.startsWith("@join:")) {
+            stack.add(Dest.JoinGroup(h.removePrefix("@join:")))
         } else {
             stack.add(Dest.Chat(h))
         }
@@ -552,6 +562,15 @@ fun Shell(session: Session, net: Net, openChat: String?, onChatOpened: () -> Uni
                                 onBack = back,
                                 onOpenProfile = ::openProfile,
                                 onOpenInfo = { stack.add(Dest.GroupInfo(top.gid)) },
+                            )
+                            is Dest.JoinGroup -> JoinGroupScreen(
+                                net = net,
+                                code = top.code,
+                                onBack = back,
+                                onJoined = { gid ->
+                                    stack.removeAt(stack.lastIndex)
+                                    stack.add(Dest.Group(gid))
+                                },
                             )
                             is Dest.GroupInfo -> GroupInfoScreen(
                                 net = net,

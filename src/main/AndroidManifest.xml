@@ -43,6 +43,7 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="lollipop" android:host="u" />
+                <data android:scheme="lollipop" android:host="g" />
             </intent-filter>
         </activity>
 

@@ -158,6 +158,7 @@ private class ChatThread(
     val badge: Badge? = null,
     val muted: Boolean = false,
     val group: Boolean = false,      // a group chat: its hash is "@group:<id>"
+    val avatarV: Int = 0,            // the version of the photo of a group (0 = none)
     val at: Long = 0L,               // time of the last message, to order private chats and groups together
 )
 
@@ -304,6 +305,7 @@ fun ChatsScreen(
     var menuFor by remember { mutableStateOf<String?>(null) }                // long-press menu of one chat
     var muteTargets by remember { mutableStateOf<Set<String>?>(null) }
     var deleteTargets by remember { mutableStateOf<Set<String>?>(null) }
+    var leaveGroup by remember { mutableStateOf<ChatThread?>(null) }   // a group I am asked to leave from the list
     var newMessage by remember { mutableStateOf(false) }
     var newGroup by remember { mutableStateOf(false) }
     var tick by remember { mutableStateOf(0) }
@@ -350,6 +352,9 @@ fun ChatsScreen(
                         last?.optJSONObject("actor")?.optString("name").orEmpty(), last?.optJSONObject("target")?.optString("name").orEmpty(),
                     )
                     previewKind = "text"
+                } else if (kind == "blocked") {
+                    previewText = ctx.getString(R.string.group_blocked_msg)
+                    previewKind = "text"
                 } else if (kind == "text" && rawText.isNotEmpty()) {
                     val who = if (mine) ctx.getString(R.string.group_you) else senderName
                     previewText = if (who.isBlank()) rawText else who + ": " + rawText
@@ -370,6 +375,7 @@ fun ChatsScreen(
                         unread = o.optInt("unread"),
                         muted = o.optBoolean("muted"),
                         group = true,
+                        avatarV = o.optInt("avatarV"),
                         at = last?.optLong("at") ?: 0L,
                     ),
                 )
@@ -506,6 +512,25 @@ fun ChatsScreen(
             text = { Text(stringResource(R.string.chat_delete_confirm, deleting.size)) },
             confirmButton = { TextButton(onClick = { deleteTargets = null; deleteChats(deleting) }) { Text(stringResource(R.string.chat_delete), color = MaterialTheme.colorScheme.error) } },
             dismissButton = { TextButton(onClick = { deleteTargets = null }) { Text(stringResource(R.string.cancel)) } },
+        )
+    }
+
+    val leaving = leaveGroup
+    if (leaving != null) {
+        AlertDialog(
+            onDismissRequest = { leaveGroup = null },
+            title = { Text(stringResource(R.string.group_leave)) },
+            text = { Text(stringResource(R.string.group_leave_confirm, leaving.name)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    leaveGroup = null
+                    scope.launch {
+                        val r = net.post("/candy/group/leave", JSONObject().put("gid", leaving.hash.removePrefix("@group:")))
+                        if (r.ok) threads = threads.filter { it.hash != leaving.hash }
+                    }
+                }) { Text(stringResource(R.string.group_leave), color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { leaveGroup = null }) { Text(stringResource(R.string.cancel)) } },
         )
     }
 
@@ -663,7 +688,7 @@ fun ChatsScreen(
                                 tint = if (picked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        if (t.group) GroupAvatar(56.dp) else Avatar(t.hash, net.token, 56.dp)
+                        if (t.group) GroupAvatar(56.dp, gid = t.hash.removePrefix("@group:"), version = t.avatarV, token = net.token) else Avatar(t.hash, net.token, 56.dp)
                         Column(Modifier.weight(1f)) {
                             NameWithBadge(t.nick.ifBlank { t.name.ifBlank { t.hash } }, t.verified, MaterialTheme.typography.titleSmall, FontWeight.Bold, t.badge)
                             val previewIcon: ImageVector? = when {
@@ -733,6 +758,11 @@ fun ChatsScreen(
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.chat_delete), color = MaterialTheme.colorScheme.error) },
                                 onClick = { menuFor = null; deleteTargets = setOf(t.hash) },
+                            )
+                        } else {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.group_leave), color = MaterialTheme.colorScheme.error) },
+                                onClick = { menuFor = null; leaveGroup = t },
                             )
                         }
                     }
