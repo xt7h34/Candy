@@ -218,7 +218,9 @@ object Push {
         val name = data["name"].orEmpty().ifBlank { ctx.getString(R.string.new_group) }
         val sender = data["sender"].orEmpty()
         val said = data["preview"].orEmpty()
+        val mention = data["mention"] == "1"
         val preview = when {
+            mention -> ctx.getString(R.string.group_push_mention, sender.ifBlank { name }) + (if (said.isBlank()) "" else ": " + said)
             said.isBlank() -> ctx.getString(R.string.push_new_message)
             sender.isBlank() -> said
             else -> sender + ": " + said

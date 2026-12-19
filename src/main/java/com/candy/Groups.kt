@@ -139,6 +139,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -169,7 +171,8 @@ internal fun groupSysText(ctx: Context, sys: String, value: String, mine: Boolea
     return when (sys) {
         "create" -> ctx.getString(R.string.group_sys_create, a, value)
         "add" -> ctx.getString(R.string.group_sys_add, a, t)
-        "remove" -> ctx.getString(R.string.group_sys_remove, a, t)
+        "remove" -> ctx.getString(if (value == "ban") R.string.group_sys_ban else R.string.group_sys_remove, a, t)
+        "pin" -> ctx.getString(R.string.group_sys_pin, a)
         "leave" -> ctx.getString(R.string.group_sys_leave, a)
         "rename" -> ctx.getString(R.string.group_sys_rename, a, value)
         "role" -> when (value) {
@@ -256,6 +259,9 @@ private class GMsg(
     val hasImage: Boolean,
     val imageW: Int,
     val imageH: Int,
+    val mentionNames: List<String>,
+    val mentionAll: Boolean,
+    val mentionsMe: Boolean,
     val blockedHidden: Boolean,
     val rankName: String,
     val rankColor: Int?,
@@ -281,6 +287,11 @@ private fun JSONObject.toGMsg(): GMsg? {
     val voice = optJSONObject("voice")
     val image = optJSONObject("image")
     val rank = sender?.optJSONObject("rank")
+    val mentionList = ArrayList<String>()
+    val ment = optJSONArray("mentions")
+    if (ment != null) {
+        for (i in 0 until ment.length()) ment.optJSONObject(i)?.optString("name")?.takeIf { it.isNotBlank() }?.let { mentionList.add(it) }
+    }
     return GMsg(
         n = n,
         mine = optBoolean("mine"),
@@ -304,10 +315,40 @@ private fun JSONObject.toGMsg(): GMsg? {
         hasImage = image != null,
         imageW = image?.optInt("w") ?: 0,
         imageH = image?.optInt("h") ?: 0,
+        mentionNames = mentionList,
+        mentionAll = optBoolean("mentionAll"),
+        mentionsMe = optBoolean("mentionsMe"),
         blockedHidden = optBoolean("blockedHidden"),
         rankName = rank?.optString("name").orEmpty(),
         rankColor = if (rank == null || rank.isNull("color")) null else rank.optInt("color"),
     )
+}
+
+/** The text of a message with the @mentions in bold. */
+private fun mentionText(text: String, names: List<String>, all: Boolean, color: Color): AnnotatedString {
+    val tokens = names.map { "@" + it } + (if (all) listOf("@all") else emptyList())
+    val marks = ArrayList<Pair<Int, Int>>()
+    for (t in tokens) {
+        var from = 0
+        while (true) {
+            val i = text.indexOf(t, from, ignoreCase = true)
+            if (i < 0) break
+            marks.add(i to i + t.length)
+            from = i + t.length
+        }
+    }
+    if (marks.isEmpty()) return AnnotatedString(text)
+    return buildAnnotatedString {
+        append(text)
+        for ((a, b) in marks) addStyle(SpanStyle(color = color, fontWeight = FontWeight.Bold), a, b)
+    }
+}
+
+/** A short line standing for a message (its text, or what kind of message it is). */
+private fun gSnippet(ctx: Context, m: GMsg): String = when {
+    m.voiceMs != null -> "🎤 " + ctx.getString(R.string.chat_kind_voice)
+    m.hasImage && m.text.isEmpty() -> "📷 " + ctx.getString(R.string.chat_kind_image)
+    else -> m.text
 }
 
 // ───────────────────────── picking people ─────────────────────────
@@ -501,6 +542,14 @@ fun GroupChatScreen(
     var count by remember { mutableStateOf(0) }
     var myRole by remember { mutableStateOf("member") }
     var avatarV by remember { mutableStateOf(0) }
+    var canPost by remember { mutableStateOf(true) }
+    var canPin by remember { mutableStateOf(false) }
+    var isStaff by remember { mutableStateOf(false) }
+    var pins by remember { mutableStateOf<List<GMsg>>(emptyList()) }
+    var pinsOpen by remember { mutableStateOf(false) }
+    var candidates by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }   // name to hash, for @mentions
+    val mentionPicks = remember { mutableStateListOf<Pair<String, String>>() }
+    var mentionAllPicked by remember { mutableStateOf(false) }
     var latest by remember { mutableStateOf(0) }
     var rev by remember { mutableStateOf(0) }
     var typingNames by remember { mutableStateOf<List<String>>(emptyList()) }
@@ -532,6 +581,15 @@ fun GroupChatScreen(
             count = g.optInt("count")
             myRole = g.optString("myRole", "member")
             avatarV = g.optInt("avatarV")
+            canPost = g.optBoolean("canPost", true)
+            canPin = g.optBoolean("canPin")
+            isStaff = g.optBoolean("isStaff")
+        }
+        val pinArr = body?.optJSONArray("pins")
+        if (pinArr != null) {
+            val list = ArrayList<GMsg>()
+            for (i in 0 until pinArr.length()) pinArr.optJSONObject(i)?.toGMsg()?.let { list.add(it) }
+            pins = list
         }
         val arr = body?.optJSONArray("messages")
         if (arr != null) {
@@ -631,6 +689,13 @@ fun GroupChatScreen(
     }
 
     // ───── actions ─────
+    fun addMentions(body: JSONObject, text: String) {
+        val hashes = JSONArray()
+        for ((n, h) in mentionPicks) if (text.contains("@" + n)) hashes.put(bareHash(h))
+        body.put("mentions", hashes)
+        if (mentionAllPicked && text.contains("@all")) body.put("mentionAll", true)
+    }
+
     fun addSent(body: JSONObject?) {
         val m = body?.optJSONObject("message")?.toGMsg() ?: return
         if (messages.none { it.n == m.n }) messages.add(m)
@@ -652,12 +717,15 @@ fun GroupChatScreen(
             error = ""
             val body = JSONObject().put("gid", gid).put("text", text)
             if (quoted != null) body.put("reply", quoted.n)
+            addMentions(body, text)
             val r = net.post("/candy/group/send", body)
             busy = false
             if (r.ok) {
                 addSent(r.body)
                 input = ""
                 replyTo = null
+                mentionPicks.clear()
+                mentionAllPicked = false
             } else {
                 failed(r.status, r.message(ctx))
             }
@@ -687,6 +755,7 @@ fun GroupChatScreen(
             }
             val body = JSONObject().put("gid", gid).put("text", caption).put("image", JSONObject().put("id", imageId))
             if (quoted != null) body.put("reply", quoted.n)
+            addMentions(body, caption)
             val r = net.post("/candy/group/send", body)
             busy = false
             if (r.ok) {
@@ -725,6 +794,53 @@ fun GroupChatScreen(
         }
     }
 
+    fun pinAction(m: GMsg) {
+        scope.launch {
+            val on = pins.none { it.n == m.n }
+            val r = net.post(if (on) "/candy/group/pin" else "/candy/group/unpin", JSONObject().put("gid", gid).put("n", m.n))
+            if (r.ok) fetch() else failed(r.status, r.message(ctx))
+        }
+    }
+
+    // scroll to a message (a pinned one, say), fetching the stretch around it when it is not loaded yet
+    fun jumpTo(n: Int) {
+        scope.launch {
+            var idx = messages.indexOfFirst { it.n == n }
+            if (idx < 0) {
+                val r = net.get("/candy/group/thread?gid=" + Uri.encode(gid) + "&around=" + n)
+                val arr = r.body?.optJSONArray("messages")
+                if (r.ok && arr != null) {
+                    for (k in 0 until arr.length()) {
+                        val m = arr.optJSONObject(k)?.toGMsg() ?: continue
+                        if (messages.none { it.n == m.n }) messages.add(m)
+                    }
+                    messages.sortBy { it.n }
+                    hasOlder = (messages.minOfOrNull { it.n } ?: 1) > 1
+                }
+                idx = messages.indexOfFirst { it.n == n }
+            }
+            if (idx >= 0) listState.animateScrollToItem(idx + (if (hasOlder) 1 else 0))
+        }
+    }
+
+    // the people I can @mention are loaded the first time an @ is typed
+    val mentionMatch = Regex("(^|\\s)@([^\\s@]*)$").find(input)
+    val mentionQuery = mentionMatch?.groupValues?.get(2)
+    val wantsMention = mentionQuery != null
+    LaunchedEffect(wantsMention) {
+        if (wantsMention && candidates.isEmpty()) {
+            val r = net.get("/candy/group/info?gid=" + Uri.encode(gid))
+            val arr = r.body?.optJSONArray("members")
+            if (r.ok && arr != null) {
+                val list = ArrayList<Pair<String, String>>()
+                for (k in 0 until arr.length()) {
+                    val o = arr.optJSONObject(k) ?: continue
+                    if (!o.optBoolean("you") && o.optString("name").isNotBlank()) list.add(o.optString("name") to o.optString("hash"))
+                }
+                candidates = list
+            }
+        }
+    }
     // ───── photos ─────
     val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) pendingImage = uri
@@ -852,6 +968,22 @@ fun GroupChatScreen(
             }
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(CandyBrand.hairline()))
+        if (pins.isNotEmpty()) {
+            Row(
+                Modifier.fillMaxWidth().clickable { pinsOpen = true }.padding(horizontal = 14.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Icon(Icons.Rounded.PushPin, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        stringResource(R.string.group_pinned_count, pins.size), style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary,
+                    )
+                    Text(gSnippet(ctx, pins.first()), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            Box(Modifier.fillMaxWidth().height(1.dp).background(CandyBrand.hairline()))
+        }
 
         LazyColumn(
             state = listState,
@@ -894,8 +1026,8 @@ fun GroupChatScreen(
                     } else {
                         RoundedCornerShape(topStart = if (joinsPrev) small else big, topEnd = big, bottomEnd = big, bottomStart = if (joinsNext) small else big)
                     }
-                    val bubbleColor = if (m.mine) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh
-                    val textColor = if (m.mine) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+                    val bubbleColor = if (m.mine) MaterialTheme.colorScheme.primary else if (m.mentionsMe) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh
+                    val textColor = if (m.mine) MaterialTheme.colorScheme.onPrimary else if (m.mentionsMe) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
                     Row(
                         Modifier.fillMaxWidth().padding(top = if (joinsPrev) 2.dp else 8.dp),
                         horizontalArrangement = if (m.mine) Arrangement.End else Arrangement.Start,
@@ -984,7 +1116,12 @@ fun GroupChatScreen(
                                                 onLongClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); selected = m },
                                             )
                                         }
-                                        if (m.text.isNotEmpty()) Text(m.text, color = textColor, style = MaterialTheme.typography.bodyLarge)
+                                        if (m.text.isNotEmpty()) {
+                                            Text(
+                                                mentionText(m.text, m.mentionNames, m.mentionAll, if (m.mine) textColor else MaterialTheme.colorScheme.primary),
+                                                color = textColor, style = MaterialTheme.typography.bodyLarge,
+                                            )
+                                        }
                                     }
                                     Text(
                                         DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(m.at)),
@@ -1032,7 +1169,14 @@ fun GroupChatScreen(
                     quotedText,
                 ) { replyTo = null }
             }
-            if (recording) {
+            if (!canPost) {
+                Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        stringResource(R.string.group_read_only), color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center, modifier = Modifier.padding(16.dp),
+                    )
+                }
+            } else if (recording) {
                 if (limitReached) Muted(stringResource(R.string.voice_limit))
                 RecordingBar(
                     elapsedMs = recElapsed,
@@ -1052,6 +1196,31 @@ fun GroupChatScreen(
                     onSend = { sendVoice() },
                 )
             } else {
+                if (mentionQuery != null) {
+                    val q = mentionQuery.lowercase()
+                    val suggestions = ArrayList<Triple<String, String, Boolean>>()
+                    if (isStaff && "all".startsWith(q)) suggestions.add(Triple("all", "", true))
+                    for ((n, h) in candidates) if (q.isEmpty() || n.lowercase().contains(q)) suggestions.add(Triple(n, h, false))
+                    if (suggestions.isNotEmpty()) {
+                        Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
+                            Column {
+                                for ((n, h, isAll) in suggestions.take(5)) {
+                                    Row(
+                                        Modifier.fillMaxWidth().clickable {
+                                            val start = input.length - (mentionQuery.length + 1)
+                                            input = input.substring(0, start) + "@" + n + " "
+                                            if (isAll) mentionAllPicked = true else mentionPicks.add(n to h)
+                                        }.padding(horizontal = 12.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    ) {
+                                        if (isAll) GroupAvatar(32.dp) else Avatar(h, net.token, 32.dp)
+                                        Text(if (isAll) "@all  " + stringResource(R.string.group_mention_all) else n, style = MaterialTheme.typography.bodyMedium)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
                 if (pendingImage != null) {
                     Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                         val preview = pendingPreview
@@ -1120,6 +1289,12 @@ fun GroupChatScreen(
                 Column {
                     ReactionRow(onPick = { e -> selected = null; react(sel, e) }, onMore = { morePicker = sel; selected = null })
                     GroupAction(Icons.AutoMirrored.Rounded.Reply, stringResource(R.string.msg_action_reply)) { replyTo = sel; selected = null }
+                    if (canPin) {
+                        GroupAction(Icons.Rounded.PushPin, stringResource(if (pins.any { it.n == sel.n }) R.string.group_unpin else R.string.group_pin)) {
+                            selected = null
+                            pinAction(sel)
+                        }
+                    }
                     if (sel.text.isNotBlank()) {
                         GroupAction(Icons.Rounded.ContentCopy, stringResource(R.string.msg_action_copy)) { clipboard.setText(AnnotatedString(sel.text)); selected = null }
                     }
@@ -1131,6 +1306,32 @@ fun GroupChatScreen(
                     }
                 }
             },
+        )
+    }
+    if (pinsOpen) {
+        AlertDialog(
+            onDismissRequest = { pinsOpen = false },
+            title = { Text(stringResource(R.string.group_pinned_count, pins.size)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    for (pm in pins) {
+                        Row(
+                            Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).clickable { pinsOpen = false; jumpTo(pm.n) }.padding(horizontal = 8.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    if (pm.mine) stringResource(R.string.nav_me) else pm.senderName.ifBlank { pm.senderHash },
+                                    style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary,
+                                )
+                                Text(gSnippet(ctx, pm), style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            }
+                            if (canPin) AppIconButton(Icons.Rounded.Close, stringResource(R.string.group_unpin), { pinAction(pm) })
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { pinsOpen = false }) { Text(stringResource(R.string.group_close)) } },
         )
     }
     val more = morePicker
@@ -1193,6 +1394,8 @@ private val GROUP_PERMS = listOf(
     "photo" to R.string.group_perm_photo,
     "stats" to R.string.group_perm_stats,
     "invite" to R.string.group_perm_invite,
+    "pin" to R.string.group_perm_pin,
+    "post" to R.string.group_perm_post,
 )
 
 /** A rank, like the tag of a profile but smaller, shown beside a name inside the group only. */
@@ -1216,6 +1419,28 @@ private fun InfoRow(icon: ImageVector, label: String, tint: Color = MaterialThem
     ) {
         Icon(icon, contentDescription = null, tint = tint)
         Text(label, color = tint, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+    }
+}
+
+/** A few choices as pills, one of them selected. */
+@Composable
+private fun ChoicePills(options: List<Pair<String, Int>>, value: String, onPick: (String) -> Unit) {
+    Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        for ((mode, res) in options) {
+            val on = value == mode
+            Surface(
+                shape = CircleShape,
+                color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
+                modifier = Modifier.clip(CircleShape).clickable { if (!on) onPick(mode) },
+            ) {
+                Text(
+                    stringResource(res),
+                    color = if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                    style = MaterialTheme.typography.labelLarge,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                )
+            }
+        }
     }
 }
 
@@ -1269,6 +1494,12 @@ fun GroupInfoScreen(
     var perms by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var count by remember { mutableStateOf(0) }
     var muted by remember { mutableStateOf(false) }
+    var mentionsOnly by remember { mutableStateOf(false) }
+    var approval by remember { mutableStateOf(false) }
+    var pending by remember { mutableStateOf(0) }
+    var requestsOpen by remember { mutableStateOf(false) }
+    var bansOpen by remember { mutableStateOf(false) }
+    var banToo by remember { mutableStateOf(false) }
     var members by remember { mutableStateOf<List<GMember>>(emptyList()) }
     var ranks by remember { mutableStateOf<List<GRank>>(emptyList()) }
     var inviteCode by remember { mutableStateOf<String?>(null) }
@@ -1300,6 +1531,8 @@ fun GroupInfoScreen(
             name = g.optString("name")
             desc = g.optString("desc")
             avatarV = g.optInt("avatarV")
+            approval = g.optBoolean("approval")
+            pending = g.optInt("pending")
             myRole = g.optString("myRole", "member")
             canManage = g.optBoolean("canManage")
             canInfo = g.optBoolean("canInfo")
@@ -1316,6 +1549,7 @@ fun GroupInfoScreen(
             }
         }
         muted = r.body?.optBoolean("mute") == true
+        mentionsOnly = r.body?.optBoolean("mentions") == true
         val inv = r.body?.optJSONObject("invite")
         inviteCode = inv?.optString("code")?.ifEmpty { null }
         inviteOn = inv?.optBoolean("on") == true
@@ -1391,6 +1625,14 @@ fun GroupInfoScreen(
         GroupStatsScreen(net, gid, { statsOpen = false }, onOpenProfile)
         return
     }
+    if (requestsOpen) {
+        GroupRequestsScreen(net, gid, { requestsOpen = false }, onOpenProfile) { scope.launch { load() } }
+        return
+    }
+    if (bansOpen) {
+        GroupBansScreen(net, gid, { bansOpen = false }, onOpenProfile)
+        return
+    }
     if (ranksOpen) {
         GroupRanksScreen(net, gid, ranks, { ranksOpen = false }) { scope.launch { load() } }
         return
@@ -1442,19 +1684,31 @@ fun GroupInfoScreen(
         }
         item { Column(Modifier.padding(horizontal = 16.dp)) { ErrorText(error) } }
         item {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                Icon(if (muted) Icons.Rounded.NotificationsOff else Icons.Rounded.Notifications, contentDescription = null)
-                Text(stringResource(R.string.group_mute), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-                Switch(checked = muted, onCheckedChange = { on ->
-                    muted = on
-                    act("/candy/group/settings", JSONObject().put("mute", on))
-                })
+            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Icon(if (muted) Icons.Rounded.NotificationsOff else Icons.Rounded.Notifications, contentDescription = null)
+                    Text(stringResource(R.string.group_notify), style = MaterialTheme.typography.bodyLarge)
+                }
+                ChoicePills(
+                    options = listOf("all" to R.string.group_notify_all, "mentions" to R.string.group_notify_mentions, "off" to R.string.group_notify_off),
+                    value = if (muted) "off" else if (mentionsOnly) "mentions" else "all",
+                ) { mode ->
+                    muted = mode == "off"
+                    mentionsOnly = mode == "mentions"
+                    act("/candy/group/settings", JSONObject().put("mute", muted).put("mentions", mentionsOnly))
+                }
             }
         }
         if (canStats) item { InfoRow(Icons.Rounded.Insights, stringResource(R.string.group_activity)) { statsOpen = true } }
+        if (isStaff && (approval || pending > 0)) {
+            item {
+                InfoRow(
+                    Icons.Rounded.Person,
+                    stringResource(R.string.group_requests) + (if (pending > 0) " (" + pending + ")" else ""),
+                ) { requestsOpen = true }
+            }
+        }
+        if (isStaff) item { InfoRow(Icons.Rounded.Block, stringResource(R.string.group_bans)) { bansOpen = true } }
         if (canInvite && inviteCode != null) item { InfoRow(Icons.Rounded.Link, stringResource(R.string.group_invite)) { inviteOpen = true } }
         if (isStaff) item { InfoRow(Icons.Rounded.Diamond, stringResource(R.string.group_ranks)) { ranksOpen = true } }
         item { InfoRow(Icons.Rounded.Delete, stringResource(R.string.group_clear)) { confirmClear = true } }
@@ -1546,7 +1800,7 @@ fun GroupInfoScreen(
                     if (canKick) {
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.group_remove_member), color = MaterialTheme.colorScheme.error) },
-                            onClick = { menuFor = null; confirmRemove = m },
+                            onClick = { menuFor = null; banToo = false; confirmRemove = m },
                         )
                     }
                 }
@@ -1608,6 +1862,13 @@ fun GroupInfoScreen(
                     }
                     if (isStaff) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(stringResource(R.string.group_invite_approval), modifier = Modifier.weight(1f))
+                            Switch(checked = approval, onCheckedChange = { on ->
+                                approval = on
+                                act("/candy/group/invite/approval", JSONObject().put("on", on))
+                            })
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(stringResource(R.string.group_invite_on), modifier = Modifier.weight(1f))
                             Switch(checked = inviteOn, onCheckedChange = { on ->
                                 inviteOn = on
@@ -1663,9 +1924,22 @@ fun GroupInfoScreen(
         AlertDialog(
             onDismissRequest = { confirmRemove = null },
             title = { Text(stringResource(R.string.group_remove_member)) },
-            text = { Text(stringResource(R.string.group_remove_confirm, removing.name.ifBlank { removing.hash })) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(stringResource(R.string.group_remove_confirm, removing.name.ifBlank { removing.hash }))
+                    if (isStaff) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(stringResource(R.string.group_ban_too), modifier = Modifier.weight(1f))
+                            Switch(checked = banToo, onCheckedChange = { banToo = it })
+                        }
+                    }
+                }
+            },
             confirmButton = {
-                TextButton(onClick = { confirmRemove = null; act("/candy/group/remove", JSONObject().put("hash", bareHash(removing.hash))) }) {
+                TextButton(onClick = {
+                    confirmRemove = null
+                    act("/candy/group/remove", JSONObject().put("hash", bareHash(removing.hash)).put("ban", banToo && isStaff))
+                }) {
                     Text(stringResource(R.string.group_remove_member), color = MaterialTheme.colorScheme.error)
                 }
             },
@@ -1961,6 +2235,8 @@ fun JoinGroupScreen(net: Net, code: String, onBack: () -> Unit, onJoined: (Strin
     var count by remember { mutableStateOf(0) }
     var avatarV by remember { mutableStateOf(0) }
     var member by remember { mutableStateOf(false) }
+    var approvalNeeded by remember { mutableStateOf(false) }
+    var requested by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
 
@@ -1973,6 +2249,7 @@ fun JoinGroupScreen(net: Net, code: String, onBack: () -> Unit, onJoined: (Strin
             count = r.body?.optInt("count") ?: 0
             avatarV = r.body?.optInt("avatarV") ?: 0
             member = r.body?.optBoolean("member") == true
+            approvalNeeded = r.body?.optBoolean("approval") == true
         } else {
             invalid = true
         }
@@ -2005,7 +2282,8 @@ fun JoinGroupScreen(net: Net, code: String, onBack: () -> Unit, onJoined: (Strin
                 }
                 Spacer(Modifier.height(24.dp))
                 ErrorText(error)
-                Button(
+                if (requested) Muted(stringResource(R.string.group_join_requested))
+                if (!requested) Button(
                     enabled = !busy,
                     onClick = {
                         if (member) {
@@ -2017,11 +2295,135 @@ fun JoinGroupScreen(net: Net, code: String, onBack: () -> Unit, onJoined: (Strin
                                 val r = net.post("/candy/group/join", JSONObject().put("code", code))
                                 busy = false
                                 val joined = r.body?.optString("id").orEmpty()
-                                if (r.ok && joined.isNotEmpty()) onJoined(joined) else error = r.message(ctx)
+                                if (r.ok && r.body?.optBoolean("pending") == true) requested = true
+                                else if (r.ok && joined.isNotEmpty()) onJoined(joined) else error = r.message(ctx)
                             }
                         }
                     },
-                ) { Text(stringResource(if (member) R.string.group_join_open else R.string.group_join)) }
+                ) { Text(stringResource(if (member) R.string.group_join_open else if (approvalNeeded) R.string.group_join_request else R.string.group_join)) }
+            }
+        }
+    }
+}
+
+// ───────────────────────── join requests and bans ─────────────────────────
+
+private class GPerson(val name: String, val hash: String, val verified: Boolean, val badge: Badge?)
+
+private fun JSONArray?.toPeople(): List<GPerson> {
+    val out = ArrayList<GPerson>()
+    if (this == null) return out
+    for (i in 0 until length()) {
+        val o = optJSONObject(i) ?: continue
+        out.add(GPerson(o.optString("name"), o.optString("hash"), o.optBoolean("verified"), o.optJSONObject("badge").toBadge()))
+    }
+    return out
+}
+
+/** People who asked to join with the invite link: an admin lets them in, or turns them down. */
+@Composable
+private fun GroupRequestsScreen(net: Net, gid: String, onBack: () -> Unit, onOpenProfile: (String) -> Unit, onChanged: () -> Unit) {
+    BackHandler { onBack() }
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var people by remember { mutableStateOf<List<GPerson>>(emptyList()) }
+    var loaded by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf("") }
+
+    suspend fun load() {
+        val r = net.get("/candy/group/requests?gid=" + Uri.encode(gid))
+        if (r.ok) people = r.body?.optJSONArray("rows").toPeople() else error = r.message(ctx)
+        loaded = true
+    }
+    LaunchedEffect(gid) { load() }
+    fun answer(path: String, p: GPerson) {
+        scope.launch {
+            error = ""
+            val r = net.post(path, JSONObject().put("gid", gid).put("hash", bareHash(p.hash)))
+            if (!r.ok) error = r.message(ctx)
+            load()
+            onChanged()
+        }
+    }
+
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            AppIconButton(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.back), onBack)
+            Text(
+                stringResource(R.string.group_requests), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(start = 12.dp),
+            )
+        }
+        Column(Modifier.padding(horizontal = 16.dp)) { ErrorText(error) }
+        LazyColumn(contentPadding = PaddingValues(bottom = LocalBarInset.current + 16.dp), modifier = Modifier.fillMaxSize()) {
+            items(people, key = { it.hash }) { p ->
+                Row(
+                    Modifier.fillMaxWidth().clickable { onOpenProfile(p.hash) }.padding(horizontal = 20.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Avatar(p.hash, net.token, 48.dp)
+                    Column(Modifier.weight(1f)) {
+                        NameWithBadge(p.name.ifBlank { p.hash }, p.verified, MaterialTheme.typography.titleMedium, FontWeight.Bold, p.badge)
+                    }
+                    AppIconButton(Icons.Rounded.Check, stringResource(R.string.group_request_approve), { answer("/candy/group/request/approve", p) }, tint = MaterialTheme.colorScheme.primary)
+                    AppIconButton(Icons.Rounded.Close, stringResource(R.string.group_request_reject), { answer("/candy/group/request/reject", p) })
+                }
+            }
+            if (loaded && people.isEmpty()) {
+                item { Muted(stringResource(R.string.group_requests_empty), Modifier.fillMaxWidth().padding(24.dp)) }
+            }
+        }
+    }
+}
+
+/** People removed with a ban: they cannot come back by the link until an admin lifts the ban. */
+@Composable
+private fun GroupBansScreen(net: Net, gid: String, onBack: () -> Unit, onOpenProfile: (String) -> Unit) {
+    BackHandler { onBack() }
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var people by remember { mutableStateOf<List<GPerson>>(emptyList()) }
+    var loaded by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf("") }
+
+    suspend fun load() {
+        val r = net.get("/candy/group/bans?gid=" + Uri.encode(gid))
+        if (r.ok) people = r.body?.optJSONArray("rows").toPeople() else error = r.message(ctx)
+        loaded = true
+    }
+    LaunchedEffect(gid) { load() }
+
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            AppIconButton(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.back), onBack)
+            Text(
+                stringResource(R.string.group_bans), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(start = 12.dp),
+            )
+        }
+        Column(Modifier.padding(horizontal = 16.dp)) { ErrorText(error) }
+        LazyColumn(contentPadding = PaddingValues(bottom = LocalBarInset.current + 16.dp), modifier = Modifier.fillMaxSize()) {
+            items(people, key = { it.hash }) { p ->
+                Row(
+                    Modifier.fillMaxWidth().clickable { onOpenProfile(p.hash) }.padding(horizontal = 20.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Avatar(p.hash, net.token, 48.dp)
+                    Column(Modifier.weight(1f)) {
+                        NameWithBadge(p.name.ifBlank { p.hash }, p.verified, MaterialTheme.typography.titleMedium, FontWeight.Bold, p.badge)
+                    }
+                    TextButton(onClick = {
+                        scope.launch {
+                            error = ""
+                            val r = net.post("/candy/group/unban", JSONObject().put("gid", gid).put("hash", bareHash(p.hash)))
+                            if (!r.ok) error = r.message(ctx)
+                            load()
+                        }
+                    }) { Text(stringResource(R.string.group_unban)) }
+                }
+            }
+            if (loaded && people.isEmpty()) {
+                item { Muted(stringResource(R.string.group_bans_empty), Modifier.fillMaxWidth().padding(24.dp)) }
             }
         }
     }

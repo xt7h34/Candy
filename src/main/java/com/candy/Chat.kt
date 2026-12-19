@@ -367,7 +367,7 @@ fun ChatsScreen(
                     ChatThread(
                         name = o.optString("name"),
                         hash = "@group:" + id,
-                        lastText = previewText,
+                        lastText = if (o.optBoolean("mention") && o.optInt("unread") > 0) "@ " + previewText else previewText,
                         lastKind = previewKind,
                         lastDeleted = last?.optBoolean("deleted") == true,
                         nick = "",
