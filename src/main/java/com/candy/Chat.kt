@@ -352,6 +352,9 @@ fun ChatsScreen(
                         last?.optJSONObject("actor")?.optString("name").orEmpty(), last?.optJSONObject("target")?.optString("name").orEmpty(),
                     )
                     previewKind = "text"
+                } else if (kind == "poll") {
+                    previewText = "📊 " + rawText
+                    previewKind = "text"
                 } else if (kind == "blocked") {
                     previewText = ctx.getString(R.string.group_blocked_msg)
                     previewKind = "text"
@@ -2147,6 +2150,7 @@ private fun ForwardDialog(net: Net, m: ChatMsg, onDismiss: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var recent by remember { mutableStateOf<List<Member>>(emptyList()) }
+    var groupTargets by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }   // name to id
     var typed by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var done by remember { mutableStateOf("") }
@@ -2164,6 +2168,26 @@ private fun ForwardDialog(net: Net, m: ChatMsg, onDismiss: () -> Unit) {
                 }
             }
             recent = list
+            val ga = r.body?.optJSONArray("groups")
+            val gl = ArrayList<Pair<String, String>>()
+            if (ga != null) {
+                for (i in 0 until minOf(ga.length(), 6)) {
+                    val o = ga.optJSONObject(i) ?: continue
+                    gl.add(o.optString("name") to o.optString("id"))
+                }
+            }
+            groupTargets = gl
+        }
+    }
+
+    // a group takes the text only (no stickers, loops or songs yet)
+    fun sendToGroup(id: String) {
+        scope.launch {
+            busy = true
+            error = ""
+            val r = net.post("/candy/group/send", JSONObject().put("gid", id).put("text", m.text).put("fwd", true))
+            busy = false
+            if (r.ok) done = ctx.getString(R.string.loop_sent) else error = r.message(ctx)
         }
     }
 
@@ -2186,6 +2210,13 @@ private fun ForwardDialog(net: Net, m: ChatMsg, onDismiss: () -> Unit) {
         title = { Text(stringResource(R.string.msg_forward_title)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (m.text.isNotBlank()) {
+                    for ((gName, gid) in groupTargets) {
+                        TextButton(onClick = { sendToGroup(gid) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                            Text("👥 " + gName.ifBlank { gid })
+                        }
+                    }
+                }
                 for (p in recent) {
                     TextButton(onClick = { sendTo(p.hash) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
                         Text(p.name.ifBlank { p.hash })
@@ -2293,7 +2324,7 @@ internal fun EmojiPickerDialog(onPick: (String) -> Unit, onDismiss: () -> Unit) 
 }
 
 @Composable
-private fun ForwardedLabel(color: Color) {
+internal fun ForwardedLabel(color: Color) {
     Text(
         "↪ " + stringResource(R.string.msg_forwarded),
         color = color,

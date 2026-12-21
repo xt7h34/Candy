@@ -82,12 +82,14 @@ import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.NotificationsOff
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Visibility
@@ -124,6 +126,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -165,6 +169,13 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
+/** "5 min", "2 hours", "3 days": a duration as plain text (no composition needed). */
+internal fun durationLabel(ctx: Context, ms: Long): String = when {
+    ms % 86_400_000L == 0L -> ctx.getString(R.string.dur_days, (ms / 86_400_000L).toInt())
+    ms % 3_600_000L == 0L -> ctx.getString(R.string.dur_hours, (ms / 3_600_000L).toInt())
+    else -> ctx.getString(R.string.dur_minutes, (ms / 60_000L).toInt())
+}
+
 /** The line in the middle of a group chat ("A added B"), also used for the preview in the chats list. */
 internal fun groupSysText(ctx: Context, sys: String, value: String, mine: Boolean, actor: String, target: String): String {
     val a = if (mine) ctx.getString(R.string.group_you) else actor.ifBlank { "?" }
@@ -187,6 +198,22 @@ internal fun groupSysText(ctx: Context, sys: String, value: String, mine: Boolea
         "photo" -> ctx.getString(if (value == "removed") R.string.group_sys_photo_removed else R.string.group_sys_photo, a)
         "join" -> ctx.getString(R.string.group_sys_join, a)
         "cleared" -> ctx.getString(R.string.group_sys_cleared)
+        "timeout" -> ctx.getString(
+            R.string.group_sys_timeout, a, t,
+            DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(value.toLongOrNull() ?: 0L)),
+        )
+        "untimeout" -> ctx.getString(R.string.group_sys_untimeout, a, t)
+        "transfer" -> ctx.getString(R.string.group_sys_transfer, a, t)
+        "disappear" -> {
+            val ms = value.toLongOrNull() ?: 0L
+            if (ms <= 0L) ctx.getString(R.string.group_sys_disappear_off, a) else ctx.getString(R.string.group_sys_disappear_on, a, durationLabel(ctx, ms))
+        }
+        "unpin" -> ctx.getString(R.string.group_sys_unpin, a)
+        "unban" -> ctx.getString(R.string.group_sys_unban, a, t)
+        "rank" -> if (value.isBlank()) ctx.getString(R.string.group_sys_rank_off, a, t) else ctx.getString(R.string.group_sys_rank, a, t, value)
+        "invite_reset" -> ctx.getString(R.string.group_sys_invite_reset, a)
+        "invite_toggle" -> ctx.getString(if (value == "on") R.string.group_sys_invite_on else R.string.group_sys_invite_off, a)
+        "approval" -> ctx.getString(if (value == "on") R.string.group_sys_approval_on else R.string.group_sys_approval_off, a)
         else -> ""
     }
 }
@@ -263,10 +290,37 @@ private class GMsg(
     val mentionNames: List<String>,
     val mentionAll: Boolean,
     val mentionsMe: Boolean,
+    val edited: Boolean,
+    val forwarded: Boolean,
+    val poll: GPoll?,
     val blockedHidden: Boolean,
     val rankName: String,
     val rankColor: Int?,
 )
+
+private class GPoll(
+    val q: String,
+    val options: List<Pair<String, Int>>,
+    val mine: List<Int>,
+    val multi: Boolean,
+    val closed: Boolean,
+    val voters: Int,
+)
+
+private fun JSONObject.toGPoll(): GPoll {
+    val opts = ArrayList<Pair<String, Int>>()
+    val arr = optJSONArray("options")
+    if (arr != null) {
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            opts.add(o.optString("t") to o.optInt("c"))
+        }
+    }
+    val mine = ArrayList<Int>()
+    val m = optJSONArray("mine")
+    if (m != null) for (i in 0 until m.length()) mine.add(m.optInt(i))
+    return GPoll(optString("q"), opts, mine, optBoolean("multi"), optBoolean("closed"), optInt("voters"))
+}
 
 private fun JSONObject.toGMsg(): GMsg? {
     val n = optInt("n", 0)
@@ -319,6 +373,9 @@ private fun JSONObject.toGMsg(): GMsg? {
         mentionNames = mentionList,
         mentionAll = optBoolean("mentionAll"),
         mentionsMe = optBoolean("mentionsMe"),
+        edited = !isNull("edited") && optLong("edited") > 0L,
+        forwarded = optBoolean("forwarded"),
+        poll = optJSONObject("poll")?.toGPoll(),
         blockedHidden = optBoolean("blockedHidden"),
         rankName = rank?.optString("name").orEmpty(),
         rankColor = if (rank == null || rank.isNull("color")) null else rank.optInt("color"),
@@ -548,6 +605,15 @@ fun GroupChatScreen(
     var isStaff by remember { mutableStateOf(false) }
     var pins by remember { mutableStateOf<List<GMsg>>(emptyList()) }
     var pinsOpen by remember { mutableStateOf(false) }
+    var themeId by remember { mutableStateOf("default") }                 // my own theme for this group
+    var timeoutUntil by remember { mutableStateOf(0L) }                   // I am muted until (0 = no)
+    var editing by remember { mutableStateOf<GMsg?>(null) }
+    var forwarding by remember { mutableStateOf<GMsg?>(null) }
+    var seenFor by remember { mutableStateOf<GMsg?>(null) }
+    var pollDialog by remember { mutableStateOf(false) }
+    var searching by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }
+    var hits by remember { mutableStateOf<List<GHit>>(emptyList()) }
     var candidates by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }   // name to hash, for @mentions
     val mentionPicks = remember { mutableStateListOf<Pair<String, String>>() }
     var mentionAllPicked by remember { mutableStateOf(false) }
@@ -585,6 +651,8 @@ fun GroupChatScreen(
             canPost = g.optBoolean("canPost", true)
             canPin = g.optBoolean("canPin")
             isStaff = g.optBoolean("isStaff")
+            themeId = g.optString("theme", "default")
+            timeoutUntil = g.optLong("timeoutUntil")
         }
         val pinArr = body?.optJSONArray("pins")
         if (pinArr != null) {
@@ -712,6 +780,25 @@ fun GroupChatScreen(
         val text = input.trim()
         if (text.isEmpty() || busy) return
         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        val edited = editing
+        if (edited != null) {
+            scope.launch {
+                busy = true
+                error = ""
+                val r = net.post("/candy/group/edit", JSONObject().put("gid", gid).put("n", edited.n).put("text", text))
+                busy = false
+                if (r.ok) {
+                    val c = r.body?.optJSONObject("message")?.toGMsg()
+                    val idx = messages.indexOfFirst { it.n == edited.n }
+                    if (c != null && idx >= 0) messages[idx] = c
+                    editing = null
+                    input = ""
+                } else {
+                    failed(r.status, r.message(ctx))
+                }
+            }
+            return
+        }
         val quoted = replyTo
         scope.launch {
             busy = true
@@ -792,6 +879,83 @@ fun GroupChatScreen(
         scope.launch {
             val r = net.post("/candy/group/delete", JSONObject().put("gid", gid).put("n", m.n))
             if (r.ok) fetch() else failed(r.status, r.message(ctx))
+        }
+    }
+
+    fun replaceFrom(body: JSONObject?) {
+        val c = body?.optJSONObject("message")?.toGMsg() ?: return
+        val idx = messages.indexOfFirst { it.n == c.n }
+        if (idx >= 0) messages[idx] = c
+    }
+
+    fun votePoll(m: GMsg, choice: List<Int>) {
+        scope.launch {
+            val arr = JSONArray()
+            for (c in choice) arr.put(c)
+            val r = net.post("/candy/group/vote", JSONObject().put("gid", gid).put("n", m.n).put("choice", arr))
+            if (r.ok) replaceFrom(r.body) else failed(r.status, r.message(ctx))
+        }
+    }
+
+    fun closePoll(m: GMsg) {
+        scope.launch {
+            val r = net.post("/candy/group/pollclose", JSONObject().put("gid", gid).put("n", m.n))
+            if (r.ok) replaceFrom(r.body) else failed(r.status, r.message(ctx))
+        }
+    }
+
+    fun createPoll(q: String, options: List<String>, multi: Boolean) {
+        scope.launch {
+            busy = true
+            error = ""
+            val arr = JSONArray()
+            for (o in options) arr.put(o)
+            val r = net.post("/candy/group/poll", JSONObject().put("gid", gid).put("q", q).put("options", arr).put("multi", multi))
+            busy = false
+            if (r.ok) addSent(r.body) else failed(r.status, r.message(ctx))
+        }
+    }
+
+    // "delete for me": it goes from my screen only
+    fun hideMsg(m: GMsg) {
+        scope.launch {
+            val r = net.post("/candy/group/hide", JSONObject().put("gid", gid).put("n", m.n))
+            if (r.ok) {
+                messages.removeAll { it.n == m.n }
+                pins = pins.filter { it.n != m.n }
+            } else {
+                failed(r.status, r.message(ctx))
+            }
+        }
+    }
+
+    // searching inside the group
+    LaunchedEffect(query, searching) {
+        if (!searching) return@LaunchedEffect
+        val q = query.trim()
+        if (q.length < 2) {
+            hits = emptyList()
+            return@LaunchedEffect
+        }
+        delay(300)
+        val r = net.get("/candy/group/search?gid=" + Uri.encode(gid) + "&q=" + Uri.encode(q))
+        val arr = r.body?.optJSONArray("hits")
+        if (r.ok && arr != null) {
+            val list = ArrayList<GHit>()
+            for (k in 0 until arr.length()) {
+                val o = arr.optJSONObject(k) ?: continue
+                list.add(GHit(o.optInt("n"), o.optBoolean("mine"), o.optString("text"), o.optLong("at"), o.optString("senderName")))
+            }
+            hits = list
+        }
+    }
+
+    // my mute ends by itself: the box to write in opens again
+    LaunchedEffect(timeoutUntil) {
+        if (timeoutUntil > 0L) {
+            val wait = timeoutUntil - System.currentTimeMillis()
+            if (wait > 0L) delay(wait + 500L)
+            timeoutUntil = 0L
         }
     }
 
@@ -951,7 +1115,24 @@ fun GroupChatScreen(
     }
 
     val busyColor = MaterialTheme.colorScheme.onSurfaceVariant
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).imePadding()) {
+    val theme = chatThemeOf(themeId)
+    Column(
+        Modifier
+            .fillMaxSize()
+            .then(
+                (if (MaterialTheme.colorScheme.background.luminance() < 0.5f) theme.bgDark else theme.bg)
+                    ?.let { Modifier.background(it) } ?: Modifier.background(MaterialTheme.colorScheme.background),
+            )
+            .themeArt(theme)
+            .then(
+                if (theme.tint != null) {
+                    Modifier.background(Brush.verticalGradient(listOf(theme.tint.copy(alpha = 0.28f), Color.Transparent)))
+                } else {
+                    Modifier
+                },
+            )
+            .imePadding(),
+    ) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             AppIconButton(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.back), onBack)
             Row(
@@ -967,9 +1148,16 @@ fun GroupChatScreen(
                     )
                 }
             }
+            AppIconButton(Icons.Rounded.Search, stringResource(R.string.chat_search_hint), { searching = !searching; query = ""; hits = emptyList() })
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(CandyBrand.hairline()))
-        if (pins.isNotEmpty()) {
+        if (searching) {
+            Field(
+                stringResource(R.string.chat_search_hint), query, { query = it.take(40) },
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+            )
+        }
+        if (pins.isNotEmpty() && !searching) {
             Row(
                 Modifier.fillMaxWidth().clickable { pinsOpen = true }.padding(horizontal = 14.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -986,7 +1174,26 @@ fun GroupChatScreen(
             Box(Modifier.fillMaxWidth().height(1.dp).background(CandyBrand.hairline()))
         }
 
-        LazyColumn(
+        if (searching) {
+            LazyColumn(
+                modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                if (hits.isEmpty() && query.trim().length >= 2) item { Muted(stringResource(R.string.chat_search_none)) }
+                items(hits) { h ->
+                    Surface(
+                        shape = MaterialTheme.shapes.medium,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier.fillMaxWidth().clickable { searching = false; query = ""; hits = emptyList(); jumpTo(h.n) },
+                    ) {
+                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Muted((if (h.mine) stringResource(R.string.nav_me) else h.name) + " · " + DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(h.at)))
+                            Text(h.text, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            }
+        } else LazyColumn(
             state = listState,
             modifier = Modifier.weight(1f).fillMaxWidth(),
             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
@@ -1027,8 +1234,8 @@ fun GroupChatScreen(
                     } else {
                         RoundedCornerShape(topStart = if (joinsPrev) small else big, topEnd = big, bottomEnd = big, bottomStart = if (joinsNext) small else big)
                     }
-                    val bubbleColor = if (m.mine) MaterialTheme.colorScheme.primary else if (m.mentionsMe) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh
-                    val textColor = if (m.mine) MaterialTheme.colorScheme.onPrimary else if (m.mentionsMe) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+                    val bubbleColor = if (m.mine) (theme.mine ?: MaterialTheme.colorScheme.primary) else if (m.mentionsMe && theme.other == null) MaterialTheme.colorScheme.primaryContainer else (theme.other ?: MaterialTheme.colorScheme.surfaceContainerHigh)
+                    val textColor = if (m.mine) (theme.onMine ?: MaterialTheme.colorScheme.onPrimary) else if (m.mentionsMe && theme.other == null) MaterialTheme.colorScheme.onPrimaryContainer else (theme.onOther ?: MaterialTheme.colorScheme.onSurface)
                     Row(
                         Modifier.fillMaxWidth().padding(top = if (joinsPrev) 2.dp else 8.dp),
                         horizontalArrangement = if (m.mine) Arrangement.End else Arrangement.Start,
@@ -1079,6 +1286,7 @@ fun GroupChatScreen(
                                             color = textColor.copy(alpha = 0.75f), style = MaterialTheme.typography.bodyMedium, fontStyle = FontStyle.Italic,
                                         )
                                     } else {
+                                        if (m.forwarded) ForwardedLabel(textColor.copy(alpha = 0.8f))
                                         if (m.replyN > 0) {
                                             val snippet = when (m.replyKind) {
                                                 "voice" -> "🎤 " + stringResource(R.string.chat_kind_voice)
@@ -1117,6 +1325,8 @@ fun GroupChatScreen(
                                                 onLongClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); selected = m },
                                             )
                                         }
+                                        val pollModel = m.poll
+                                        if (pollModel != null) PollBlock(pollModel, textColor) { choice -> votePoll(m, choice) }
                                         if (m.text.isNotEmpty()) {
                                             Text(
                                                 mentionText(m.text, m.mentionNames, m.mentionAll, if (m.mine) textColor else MaterialTheme.colorScheme.primary),
@@ -1125,7 +1335,7 @@ fun GroupChatScreen(
                                         }
                                     }
                                     Text(
-                                        DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(m.at)),
+                                        (if (m.edited) stringResource(R.string.msg_edited) + " · " else "") + DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(m.at)),
                                         color = textColor.copy(alpha = 0.7f), style = MaterialTheme.typography.labelSmall,
                                         modifier = Modifier.align(Alignment.End),
                                     )
@@ -1157,8 +1367,12 @@ fun GroupChatScreen(
         // ───── what I write ─────
         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             ErrorText(error)
+            val editingNow = editing
+            if (editingNow != null) {
+                ComposerNote(Icons.Rounded.Edit, stringResource(R.string.msg_editing), editingNow.text.take(80)) { editing = null; input = "" }
+            }
             val quoted = replyTo
-            if (quoted != null) {
+            if (quoted != null && editingNow == null) {
                 val quotedText = when {
                     quoted.voiceMs != null -> stringResource(R.string.chat_kind_voice)
                     quoted.hasImage && quoted.text.isEmpty() -> stringResource(R.string.chat_kind_image)
@@ -1170,10 +1384,11 @@ fun GroupChatScreen(
                     quotedText,
                 ) { replyTo = null }
             }
-            if (!canPost) {
+            if (!canPost || timeoutUntil > 0L) {
                 Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
                     Text(
-                        stringResource(R.string.group_read_only), color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        if (timeoutUntil > 0L) stringResource(R.string.group_timed_out, DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(timeoutUntil))) else stringResource(R.string.group_read_only),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center, modifier = Modifier.padding(16.dp),
                     )
                 }
@@ -1239,11 +1454,11 @@ fun GroupChatScreen(
                     }
                 }
                 Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    val barColor = MaterialTheme.colorScheme.surfaceContainerHigh
-                    val onBar = MaterialTheme.colorScheme.onSurface
-                    val onBarMuted = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
-                    val accent = MaterialTheme.colorScheme.primary
-                    val onAccent = MaterialTheme.colorScheme.onPrimary
+                    val barColor = theme.other ?: MaterialTheme.colorScheme.surfaceContainerHigh
+                    val onBar = theme.onOther ?: MaterialTheme.colorScheme.onSurface
+                    val onBarMuted = (theme.onOther ?: MaterialTheme.colorScheme.onSurfaceVariant).copy(alpha = 0.72f)
+                    val accent = theme.mine ?: MaterialTheme.colorScheme.primary
+                    val onAccent = theme.onMine ?: MaterialTheme.colorScheme.onPrimary
                     Surface(shape = MaterialTheme.shapes.extraLarge, color = barColor, modifier = Modifier.weight(1f)) {
                         Row(Modifier.padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                             Box(Modifier.weight(1f).padding(vertical = 10.dp)) {
@@ -1257,7 +1472,10 @@ fun GroupChatScreen(
                                     modifier = Modifier.fillMaxWidth(),
                                 )
                             }
-                            AppIconButton(Icons.Rounded.Image, null, { pickImage.launch("image/*") }, tint = onBarMuted)
+                            if (editing == null) {
+                                AppIconButton(Icons.Rounded.Checklist, stringResource(R.string.group_poll_new), { pollDialog = true }, tint = onBarMuted)
+                                AppIconButton(Icons.Rounded.Image, null, { pickImage.launch("image/*") }, tint = onBarMuted)
+                            }
                         }
                     }
                     val canPost = !busy && (input.isNotBlank() || pendingImage != null)
@@ -1302,12 +1520,35 @@ fun GroupChatScreen(
                     if (!sel.mine) {
                         GroupAction(Icons.Rounded.Person, stringResource(R.string.group_view_profile)) { selected = null; onOpenProfile(sel.senderHash) }
                     }
+                    if (sel.mine && sel.voiceMs == null && !sel.hasImage && sel.poll == null && sel.text.isNotBlank() && System.currentTimeMillis() - sel.at < 15 * 60_000L) {
+                        GroupAction(Icons.Rounded.Edit, stringResource(R.string.msg_action_edit)) { editing = sel; input = sel.text; replyTo = null; selected = null }
+                    }
+                    if (sel.text.isNotBlank()) {
+                        GroupAction(Icons.AutoMirrored.Rounded.Reply, stringResource(R.string.msg_action_forward)) { forwarding = sel; selected = null }
+                    }
+                    if (sel.poll != null && !sel.poll.closed && (sel.mine || isStaff)) {
+                        GroupAction(Icons.Rounded.Check, stringResource(R.string.group_close_poll)) { selected = null; closePoll(sel) }
+                    }
+                    if (sel.mine || isStaff) {
+                        GroupAction(Icons.Rounded.Visibility, stringResource(R.string.group_action_seen)) { seenFor = sel; selected = null }
+                    }
+                    GroupAction(Icons.Rounded.Delete, stringResource(R.string.group_action_hide)) { selected = null; hideMsg(sel) }
                     if (sel.mine || myRole != "member") {
                         GroupAction(Icons.Rounded.Delete, stringResource(R.string.msg_action_delete), danger = true) { deleting = sel; selected = null }
                     }
                 }
             },
         )
+    }
+    val fwd = forwarding
+    if (fwd != null) GroupForwardDialog(net, gid, fwd.text) { forwarding = null }
+    val seen = seenFor
+    if (seen != null) GroupSeenDialog(net, gid, seen.n) { seenFor = null }
+    if (pollDialog) {
+        PollCreateDialog(onDismiss = { pollDialog = false }) { q, options, multi ->
+            pollDialog = false
+            createPoll(q, options, multi)
+        }
     }
     if (pinsOpen) {
         AlertDialog(
@@ -1380,6 +1621,7 @@ private class GMember(
     val you: Boolean,
     val rankName: String,
     val rankColor: Int?,
+    val timeout: Long,
 )
 
 private class GRank(val id: String, val name: String, val color: Int?)
@@ -1519,6 +1761,12 @@ fun GroupInfoScreen(
     var menuFor by remember { mutableStateOf<String?>(null) }
     var confirmRemove by remember { mutableStateOf<GMember?>(null) }
     var rankFor by remember { mutableStateOf<GMember?>(null) }
+    var themeId by remember { mutableStateOf("default") }
+    var themeOpen by remember { mutableStateOf(false) }
+    var disappear by remember { mutableStateOf(0L) }
+    var disappearOpen by remember { mutableStateOf(false) }
+    var timeoutFor by remember { mutableStateOf<GMember?>(null) }
+    var transferFor by remember { mutableStateOf<GMember?>(null) }
 
     suspend fun load() {
         val r = net.get("/candy/group/info?gid=" + Uri.encode(gid))
@@ -1534,6 +1782,8 @@ fun GroupInfoScreen(
             avatarV = g.optInt("avatarV")
             approval = g.optBoolean("approval")
             pending = g.optInt("pending")
+            themeId = g.optString("theme", "default")
+            disappear = g.optLong("disappear")
             myRole = g.optString("myRole", "member")
             canManage = g.optBoolean("canManage")
             canInfo = g.optBoolean("canInfo")
@@ -1575,6 +1825,7 @@ fun GroupInfoScreen(
                         badge = o.optJSONObject("badge").toBadge(), role = o.optString("role", "member"), you = o.optBoolean("you"),
                         rankName = rank?.optString("name").orEmpty(),
                         rankColor = if (rank == null || rank.isNull("color")) null else rank.optInt("color"),
+                        timeout = o.optLong("timeout"),
                     ),
                 )
             }
@@ -1700,6 +1951,15 @@ fun GroupInfoScreen(
                 }
             }
         }
+        item { InfoRow(Icons.Rounded.Palette, stringResource(R.string.cs_theme) + ": " + stringResource(chatThemeOf(themeId).label)) { themeOpen = true } }
+        if (isStaff) {
+            item {
+                InfoRow(
+                    Icons.Rounded.Refresh,
+                    stringResource(R.string.cs_disappear) + ": " + (if (disappear <= 0L) stringResource(R.string.cs_off) else durationLabel(ctx, disappear)),
+                ) { disappearOpen = true }
+            }
+        }
         if (canStats) item { InfoRow(Icons.Rounded.Insights, stringResource(R.string.group_activity)) { statsOpen = true } }
         if (isStaff && (approval || pending > 0)) {
             item {
@@ -1755,6 +2015,8 @@ fun GroupInfoScreen(
             val canRole = isStaff && !m.you && m.role != "owner"
             val canRank = isStaff && (m.role != "owner" || myRole == "owner")
             val canKick = !m.you && m.role != "owner" && (isStaff || (m.role == "member" && canManage))
+            val canMute = isStaff && !m.you && m.role != "owner"
+            val canOwner = myRole == "owner" && !m.you && m.role != "owner"
             Box {
                 Row(
                     Modifier.fillMaxWidth().clickable { onOpenProfile(m.hash) }.padding(horizontal = 20.dp, vertical = 8.dp),
@@ -1766,7 +2028,7 @@ fun GroupInfoScreen(
                             if (m.you) m.name.ifBlank { m.hash } + " (" + stringResource(R.string.group_you) + ")" else m.name.ifBlank { m.hash },
                             m.verified, MaterialTheme.typography.titleMedium, FontWeight.Bold, m.badge,
                         )
-                        if (m.role != "member" || m.rankName.isNotBlank()) {
+                        if (m.role != "member" || m.rankName.isNotBlank() || m.timeout > System.currentTimeMillis()) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 if (m.role != "member") {
                                     Text(
@@ -1775,10 +2037,13 @@ fun GroupInfoScreen(
                                     )
                                 }
                                 if (m.rankName.isNotBlank()) RankChip(m.rankName, m.rankColor)
+                                if (m.timeout > System.currentTimeMillis()) {
+                                    Text(stringResource(R.string.group_timed_out_short), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                                }
                             }
                         }
                     }
-                    if (canRole || canRank || canKick) {
+                    if (canRole || canRank || canKick || canMute || canOwner) {
                         AppIconButton(Icons.Rounded.MoreVert, null, { menuFor = m.hash })
                     }
                 }
@@ -1796,6 +2061,25 @@ fun GroupInfoScreen(
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.group_rank_set)) },
                             onClick = { menuFor = null; rankFor = m },
+                        )
+                    }
+                    if (canMute) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(if (m.timeout > System.currentTimeMillis()) R.string.group_unmute_member else R.string.group_mute_member)) },
+                            onClick = {
+                                menuFor = null
+                                if (m.timeout > System.currentTimeMillis()) {
+                                    act("/candy/group/timeout", JSONObject().put("hash", bareHash(m.hash)).put("until", 0))
+                                } else {
+                                    timeoutFor = m
+                                }
+                            },
+                        )
+                    }
+                    if (canOwner) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.group_make_owner)) },
+                            onClick = { menuFor = null; transferFor = m },
                         )
                     }
                     if (canKick) {
@@ -1818,6 +2102,89 @@ fun GroupInfoScreen(
         }
     }
 
+    if (themeOpen) {
+        AlertDialog(
+            onDismissRequest = { themeOpen = false },
+            title = { Text(stringResource(R.string.cs_theme)) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Muted(stringResource(R.string.group_theme_note))
+                    for (th in ChatThemes) {
+                        Row(
+                            Modifier.fillMaxWidth().clickable {
+                                themeOpen = false
+                                themeId = th.id
+                                act("/candy/group/settings", JSONObject().put("theme", th.id))
+                            }.padding(vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            ThemePreview(th, th.id == themeId, Modifier.width(104.dp).height(72.dp))
+                            Spacer(Modifier.width(12.dp))
+                            Text(stringResource(th.label), Modifier.weight(1f))
+                            if (th.id == themeId) Text("✓", color = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { themeOpen = false }) { Text(stringResource(R.string.close)) } },
+        )
+    }
+    if (disappearOpen) {
+        AlertDialog(
+            onDismissRequest = { disappearOpen = false },
+            title = { Text(stringResource(R.string.cs_disappear)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    for (ms in listOf(0L) + DisappearPresets) {
+                        Row(
+                            Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).clickable {
+                                disappearOpen = false
+                                disappear = ms
+                                act("/candy/group/disappear", JSONObject().put("ms", ms))
+                            }.padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(if (ms <= 0L) stringResource(R.string.cs_off) else durationLabel(ctx, ms), Modifier.weight(1f))
+                            if (ms == disappear) Text("✓", color = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { disappearOpen = false }) { Text(stringResource(R.string.close)) } },
+        )
+    }
+    val muting = timeoutFor
+    if (muting != null) {
+        AlertDialog(
+            onDismissRequest = { timeoutFor = null },
+            title = { Text(stringResource(R.string.group_timeout_title, muting.name.ifBlank { muting.hash })) },
+            text = {
+                Column {
+                    for ((label, ms) in listOf(R.string.group_dur_10m to 600_000L, R.string.group_dur_1h to 3_600_000L, R.string.group_dur_1d to 86_400_000L, R.string.group_dur_1w to 604_800_000L)) {
+                        TextButton(onClick = {
+                            timeoutFor = null
+                            act("/candy/group/timeout", JSONObject().put("hash", bareHash(muting.hash)).put("until", System.currentTimeMillis() + ms))
+                        }) { Text(stringResource(label)) }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { timeoutFor = null }) { Text(stringResource(R.string.cancel)) } },
+        )
+    }
+    val handing = transferFor
+    if (handing != null) {
+        AlertDialog(
+            onDismissRequest = { transferFor = null },
+            title = { Text(stringResource(R.string.group_transfer_title)) },
+            text = { Text(stringResource(R.string.group_transfer_confirm, handing.name.ifBlank { handing.hash })) },
+            confirmButton = {
+                TextButton(onClick = { transferFor = null; act("/candy/group/transfer", JSONObject().put("hash", bareHash(handing.hash))) }) {
+                    Text(stringResource(R.string.group_make_owner), color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = { TextButton(onClick = { transferFor = null }) { Text(stringResource(R.string.cancel)) } },
+        )
+    }
     if (editing) {
         AlertDialog(
             onDismissRequest = { editing = false },
@@ -2428,4 +2795,193 @@ private fun GroupBansScreen(net: Net, gid: String, onBack: () -> Unit, onOpenPro
             }
         }
     }
+}
+
+// ───────────────────────── polls, forwarding, who has seen ─────────────────────────
+
+private class GHit(val n: Int, val mine: Boolean, val text: String, val at: Long, val name: String)
+
+/** A poll inside a message: the options with how many chose each, and a tap to vote (or to take the vote back). */
+@Composable
+private fun PollBlock(p: GPoll, textColor: Color, onVote: (List<Int>) -> Unit) {
+    val base = maxOf(if (p.multi) p.voters else p.options.sumOf { it.second }, 1)
+    Column(Modifier.widthIn(min = 220.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(p.q, color = textColor, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold)
+        Text(
+            stringResource(if (p.multi) R.string.group_poll_multi else R.string.group_poll_single),
+            color = textColor.copy(alpha = 0.7f), style = MaterialTheme.typography.labelSmall,
+        )
+        for ((i, opt) in p.options.withIndex()) {
+            val on = i in p.mine
+            val frac = (opt.second.toFloat() / base).coerceIn(0f, 1f)
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(MaterialTheme.shapes.small)
+                    .drawBehind {
+                        drawRect(textColor.copy(alpha = 0.10f))
+                        drawRect(textColor.copy(alpha = 0.22f), size = Size(size.width * frac, size.height))
+                    }
+                    .clickable(enabled = !p.closed) {
+                        val next = if (p.multi) (if (on) p.mine - i else p.mine + i) else (if (on) emptyList() else listOf(i))
+                        onVote(next)
+                    }
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(if (on) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked, contentDescription = null, tint = textColor, modifier = Modifier.size(18.dp))
+                Text(opt.first, color = textColor, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                Text(opt.second.toString(), color = textColor, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+            }
+        }
+        Text(
+            stringResource(R.string.group_poll_votes, p.voters) + (if (p.closed) " · " + stringResource(R.string.group_poll_closed) else ""),
+            color = textColor.copy(alpha = 0.7f), style = MaterialTheme.typography.labelSmall,
+        )
+    }
+}
+
+@Composable
+private fun PollCreateDialog(onDismiss: () -> Unit, onCreate: (String, List<String>, Boolean) -> Unit) {
+    var question by remember { mutableStateOf("") }
+    val options = remember { mutableStateListOf("", "") }
+    var multi by remember { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.group_poll_new)) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Field(stringResource(R.string.group_poll_question), question, { question = it.take(200) })
+                for (i in options.indices) {
+                    Field(stringResource(R.string.group_poll_option, i + 1), options[i], { options[i] = it.take(60) })
+                }
+                if (options.size < 10) {
+                    TextButton(onClick = { options.add("") }) { Text(stringResource(R.string.group_poll_add_option)) }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(R.string.group_poll_allow_multi), modifier = Modifier.weight(1f))
+                    Switch(checked = multi, onCheckedChange = { multi = it })
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = question.isNotBlank() && options.count { it.isNotBlank() } >= 2,
+                onClick = { onCreate(question.trim(), options.map { it.trim() }.filter { it.isNotEmpty() }, multi) },
+            ) { Text(stringResource(R.string.group_create)) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
+    )
+}
+
+/** Send a message's text on to one of my chats (a person or another group). */
+@Composable
+private fun GroupForwardDialog(net: Net, currentGid: String, text: String, onDismiss: () -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var people by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }    // name to hash
+    var groups by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }    // name to id
+    var typed by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var done by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf("") }
+
+    LaunchedEffect(Unit) {
+        val r = net.get("/candy/dm/inbox")
+        if (r.ok) {
+            val a = r.body?.optJSONArray("threads")
+            val list = ArrayList<Pair<String, String>>()
+            if (a != null) {
+                for (i in 0 until minOf(a.length(), 6)) {
+                    val peer = a.optJSONObject(i)?.optJSONObject("peer") ?: continue
+                    list.add(peer.optString("name") to peer.optString("hash"))
+                }
+            }
+            people = list
+            val g = r.body?.optJSONArray("groups")
+            val gl = ArrayList<Pair<String, String>>()
+            if (g != null) {
+                for (i in 0 until g.length()) {
+                    val o = g.optJSONObject(i) ?: continue
+                    if (o.optString("id") != currentGid) gl.add(o.optString("name") to o.optString("id"))
+                }
+            }
+            groups = gl.take(6)
+        }
+    }
+
+    fun post(path: String, body: JSONObject) {
+        scope.launch {
+            busy = true
+            error = ""
+            val r = net.post(path, body.put("text", text).put("fwd", true))
+            busy = false
+            if (r.ok) done = ctx.getString(R.string.loop_sent) else error = r.message(ctx)
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.msg_forward_title)) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                for ((name, id) in groups) {
+                    TextButton(onClick = { post("/candy/group/send", JSONObject().put("gid", id)) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                        Text("👥 " + name.ifBlank { id })
+                    }
+                }
+                for ((name, hash) in people) {
+                    TextButton(onClick = { post("/candy/dm/send", JSONObject().put("hash", bareHash(hash))) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                        Text(name.ifBlank { hash })
+                    }
+                }
+                Field(stringResource(R.string.loop_send_hash), typed, { typed = it })
+                if (done.isNotEmpty()) Text(done, color = MaterialTheme.colorScheme.primary)
+                ErrorText(error)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { post("/candy/dm/send", JSONObject().put("hash", bareHash(typed))) }, enabled = !busy && typed.isNotBlank()) {
+                Text(stringResource(R.string.post_send))
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.close)) } },
+    )
+}
+
+/** Who has read a message (only its writer and the admins see this, and people who hide their reads are left out). */
+@Composable
+private fun GroupSeenDialog(net: Net, gid: String, n: Int, onDismiss: () -> Unit) {
+    var rows by remember { mutableStateOf<List<GPerson>>(emptyList()) }
+    var total by remember { mutableStateOf(0) }
+    var loaded by remember { mutableStateOf(false) }
+    val ctx = LocalContext.current
+    var error by remember { mutableStateOf("") }
+    LaunchedEffect(n) {
+        val r = net.get("/candy/group/seen?gid=" + Uri.encode(gid) + "&n=" + n)
+        if (r.ok) {
+            rows = r.body?.optJSONArray("rows").toPeople()
+            total = r.body?.optInt("total") ?: 0
+        } else {
+            error = r.message(ctx)
+        }
+        loaded = true
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.group_seen_title, rows.size, total)) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                ErrorText(error)
+                if (loaded && rows.isEmpty() && error.isEmpty()) Muted(stringResource(R.string.group_seen_none))
+                for (p in rows) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Avatar(p.hash, net.token, 36.dp)
+                        NameWithBadge(p.name.ifBlank { p.hash }, p.verified, MaterialTheme.typography.titleSmall, FontWeight.Bold, p.badge)
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.close)) } },
+    )
 }
