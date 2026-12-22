@@ -647,6 +647,7 @@ fun GroupChatScreen(
     var seenFor by remember { mutableStateOf<GMsg?>(null) }
     var pollDialog by remember { mutableStateOf(false) }
     var showStickers by remember { mutableStateOf(false) }
+    var typingHash by remember { mutableStateOf("") }               // who is writing now (for the bubble)
     var searching by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     var hits by remember { mutableStateOf<List<GHit>>(emptyList()) }
@@ -721,6 +722,7 @@ fun GroupChatScreen(
             messages.removeAll { it.n in removedSet }
         }
         rev = maxOf(rev, body?.optInt("rev", rev) ?: rev)
+        if (body?.has("typingHash") == true) typingHash = body.optString("typingHash")
         val typing = body?.optJSONArray("typing")
         if (typing != null) {
             val names = ArrayList<String>()
@@ -768,6 +770,15 @@ fun GroupChatScreen(
             scrolledOnce = true
         } else if (lastMine || visibleEnd >= lastIndex - 3) {
             listState.animateScrollToItem(lastIndex)
+        }
+    }
+
+    val bubbleShown = typingNames.isNotEmpty() && ChatPrefs.typingStyle(ctx) == "bubble"
+    LaunchedEffect(bubbleShown) {
+        if (bubbleShown && scrolledOnce) {
+            val last = listState.layoutInfo.totalItemsCount - 1
+            val visibleEnd = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+            if (last >= 0 && visibleEnd >= last - 2) listState.animateScrollToItem(last)
         }
     }
 
@@ -1054,7 +1065,8 @@ fun GroupChatScreen(
                 val list = ArrayList<Pair<String, String>>()
                 for (k in 0 until arr.length()) {
                     val o = arr.optJSONObject(k) ?: continue
-                    if (!o.optBoolean("you") && o.optString("name").isNotBlank()) list.add(o.optString("name") to o.optString("hash"))
+                    val realName = o.optString("realName").ifEmpty { o.optString("name") }
+                    if (!o.optBoolean("you") && realName.isNotBlank()) list.add(realName to o.optString("hash"))
                 }
                 candidates = list
             }
@@ -1475,6 +1487,18 @@ fun GroupChatScreen(
                     }
                 }
             }
+            if (typingNames.isNotEmpty() && ChatPrefs.typingStyle(ctx) == "bubble") {
+                item(key = "typing") {
+                    Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (typingHash.isNotBlank()) Avatar(typingHash, net.token, 30.dp)
+                        TypingBubbleView(
+                            shape = ChatPrefs.typingShape(ctx, key),
+                            bubble = theme.other ?: MaterialTheme.colorScheme.surfaceContainerHigh,
+                            dot = theme.onOther ?: MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
         }
 
         // ───── what I write ─────
@@ -1742,6 +1766,7 @@ private class GMember(
     val rankName: String,
     val rankColor: Int?,
     val timeout: Long,
+    val realName: String,
 )
 
 private class GRank(val id: String, val name: String, val color: Int?)
@@ -1889,6 +1914,9 @@ fun GroupInfoScreen(
     var disappearOpen by remember { mutableStateOf(false) }
     var timeoutFor by remember { mutableStateOf<GMember?>(null) }
     var transferFor by remember { mutableStateOf<GMember?>(null) }
+    var nickFor by remember { mutableStateOf<GMember?>(null) }
+    var nickDraft by remember { mutableStateOf("") }
+    var typingShape by remember { mutableStateOf(ChatPrefs.typingShape(ctx, "group:" + gid)) }
 
     suspend fun load() {
         val r = net.get("/candy/group/info?gid=" + Uri.encode(gid))
@@ -1950,6 +1978,7 @@ fun GroupInfoScreen(
                         rankName = rank?.optString("name").orEmpty(),
                         rankColor = if (rank == null || rank.isNull("color")) null else rank.optInt("color"),
                         timeout = o.optLong("timeout"),
+                        realName = o.optString("realName"),
                     ),
                 )
             }
@@ -2075,6 +2104,15 @@ fun GroupInfoScreen(
                 }
             }
         }
+        item {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
+                Text(stringResource(R.string.cs_typing_bubble), style = MaterialTheme.typography.bodyLarge)
+                ChoicePills(options = listOf("pill" to R.string.typing_pill, "heart" to R.string.typing_heart), value = typingShape) { shape ->
+                    ChatPrefs.setTypingShape(ctx, "group:" + gid, shape)
+                    typingShape = shape
+                }
+            }
+        }
         item { InfoRow(Icons.Rounded.Palette, stringResource(R.string.cs_theme) + ": " + stringResource(chatThemeOf(themeId).label)) { themeOpen = true } }
         if (isStaff) {
             item {
@@ -2174,6 +2212,7 @@ fun GroupInfoScreen(
                 ) {
                     Avatar(m.hash, net.token, 48.dp)
                     Column(Modifier.weight(1f)) {
+                        if (m.realName.isNotBlank()) Muted(m.realName)
                         NameWithBadge(
                             if (m.you) m.name.ifBlank { m.hash } + " (" + stringResource(R.string.group_you) + ")" else m.name.ifBlank { m.hash },
                             m.verified, MaterialTheme.typography.titleMedium, FontWeight.Bold, m.badge,
@@ -2193,11 +2232,17 @@ fun GroupInfoScreen(
                             }
                         }
                     }
-                    if (canRole || canRank || canKick || canMute || canOwner) {
+                    if (!m.you || canRank) {
                         AppIconButton(Icons.Rounded.MoreVert, null, { menuFor = m.hash })
                     }
                 }
                 DropdownMenu(expanded = menuFor == m.hash, onDismissRequest = { menuFor = null }) {
+                    if (!m.you) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.cs_nick)) },
+                            onClick = { menuFor = null; nickDraft = if (m.realName.isNotBlank()) m.name else ""; nickFor = m },
+                        )
+                    }
                     if (canRole) {
                         DropdownMenuItem(
                             text = { Text(stringResource(if (m.role == "admin") R.string.group_remove_admin else R.string.group_make_admin)) },
@@ -2301,6 +2346,26 @@ fun GroupInfoScreen(
                 }
             },
             confirmButton = { TextButton(onClick = { disappearOpen = false }) { Text(stringResource(R.string.close)) } },
+        )
+    }
+    val naming = nickFor
+    if (naming != null) {
+        AlertDialog(
+            onDismissRequest = { nickFor = null },
+            title = { Text(stringResource(R.string.cs_nick)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Field(stringResource(R.string.cs_nick_label), nickDraft, { nickDraft = it.take(30) })
+                    Muted(stringResource(R.string.cs_nick_hint))
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    nickFor = null
+                    act("/candy/group/nick", JSONObject().put("hash", bareHash(naming.hash)).put("nick", nickDraft.trim()))
+                }) { Text(stringResource(R.string.save)) }
+            },
+            dismissButton = { TextButton(onClick = { nickFor = null }) { Text(stringResource(R.string.cancel)) } },
         )
     }
     val muting = timeoutFor
