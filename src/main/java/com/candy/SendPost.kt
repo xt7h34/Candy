@@ -29,6 +29,7 @@ fun SendPostDialog(net: Net, postId: String, onDismiss: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var recent by remember { mutableStateOf<List<Member>>(emptyList()) }
+    var groupTargets by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }   // name to id, groups that allow posts
     var typed by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var done by remember { mutableStateOf("") }
@@ -46,6 +47,25 @@ fun SendPostDialog(net: Net, postId: String, onDismiss: () -> Unit) {
                 }
             }
             recent = list
+            val ga = r.body?.optJSONArray("groups")
+            if (ga != null) {
+                val gl = ArrayList<Pair<String, String>>()
+                for (i in 0 until ga.length()) {
+                    val o = ga.optJSONObject(i) ?: continue
+                    if (o.optBoolean("allowPosts", true)) gl.add(o.optString("name") to o.optString("id"))
+                }
+                groupTargets = gl
+            }
+        }
+    }
+
+    fun sendToGroup(id: String) {
+        scope.launch {
+            busy = true
+            error = ""
+            val r = net.post("/candy/group/send", JSONObject().put("gid", id).put("track", postId))
+            busy = false
+            if (r.ok) done = ctx.getString(R.string.loop_sent) else error = r.message(ctx)
         }
     }
 
@@ -64,6 +84,11 @@ fun SendPostDialog(net: Net, postId: String, onDismiss: () -> Unit) {
         title = { Text(stringResource(R.string.post_share_title)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                for ((gName, gid) in groupTargets) {
+                    TextButton(onClick = { sendToGroup(gid) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                        Text("👥 " + gName.ifBlank { gid })
+                    }
+                }
                 for (m in recent) {
                     TextButton(onClick = { sendTo(m.hash) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
                         Text(m.name.ifBlank { m.hash })

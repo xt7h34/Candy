@@ -354,6 +354,7 @@ private fun SendLoopDialog(net: Net, loopId: String, onDismiss: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var flows by remember { mutableStateOf<List<FlowInfo>>(emptyList()) }
+    var groupTargets by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }   // name to id, groups that allow loops
     var typed by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var done by remember { mutableStateOf("") }
@@ -362,6 +363,29 @@ private fun SendLoopDialog(net: Net, loopId: String, onDismiss: () -> Unit) {
     LaunchedEffect(Unit) {
         val r = net.get("/candy/flows")
         if (r.ok) flows = r.body?.optJSONArray("flows").toFlows().filter { it.status == "active" }
+    }
+    LaunchedEffect(Unit) {
+        val r = net.get("/candy/dm/inbox")
+        val arr = r.body?.optJSONArray("groups")
+        if (r.ok && arr != null) {
+            val list = ArrayList<Pair<String, String>>()
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                if (o.optBoolean("allowLoops", true)) list.add(o.optString("name") to o.optString("id"))
+            }
+            groupTargets = list
+        }
+    }
+
+    // into a group: a plain message with the loop (a Flow does not count there)
+    fun sendToGroup(id: String) {
+        scope.launch {
+            busy = true
+            error = ""
+            val r = net.post("/candy/group/send", JSONObject().put("gid", id).put("loop", loopId))
+            busy = false
+            if (r.ok) done = ctx.getString(R.string.loop_sent) else error = r.message(ctx)
+        }
     }
 
     fun sendTo(hash: String) {
@@ -387,6 +411,11 @@ private fun SendLoopDialog(net: Net, loopId: String, onDismiss: () -> Unit) {
                 for (f in flows) {
                     TextButton(onClick = { sendTo(f.peerHash) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
                         Text(ChatPrefs.flowEmoji(ctx) + " " + f.streak + "  " + f.peerName.ifBlank { f.peerHash })
+                    }
+                }
+                for ((gName, gid) in groupTargets) {
+                    TextButton(onClick = { sendToGroup(gid) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                        Text("👥 " + gName.ifBlank { gid })
                     }
                 }
                 Field(stringResource(R.string.loop_send_hash), typed, { typed = it })

@@ -562,6 +562,8 @@ fun Shell(session: Session, net: Net, openChat: String?, onChatOpened: () -> Uni
                                 onBack = back,
                                 onOpenProfile = ::openProfile,
                                 onOpenInfo = { stack.add(Dest.GroupInfo(top.gid)) },
+                                onOpenLoop = { h, id -> stack.add(Dest.LoopPlayer(h, id)) },
+                                onOpenPost = { stack.add(Dest.OpenPost(it)) },
                             )
                             is Dest.JoinGroup -> JoinGroupScreen(
                                 net = net,

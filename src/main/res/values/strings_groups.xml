@@ -152,4 +152,10 @@
     <string name="group_transfer_title">Transfer ownership</string>
     <string name="group_transfer_confirm">Make %1$s the owner of the group? You will become an admin.</string>
     <string name="group_theme_note">Only you see this theme. Everyone else keeps their own.</string>
+    <string name="group_sys_allow_on">%1$s allowed %2$s in this group</string>
+    <string name="group_sys_allow_off">%1$s turned off %2$s in this group</string>
+    <string name="group_kind_posts">posts</string>
+    <string name="group_kind_loops">loops</string>
+    <string name="group_allow_posts">Allow posts</string>
+    <string name="group_allow_loops">Allow loops</string>
 </resources>

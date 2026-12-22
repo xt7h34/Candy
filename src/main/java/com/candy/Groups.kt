@@ -211,6 +211,11 @@ internal fun groupSysText(ctx: Context, sys: String, value: String, mine: Boolea
         "unpin" -> ctx.getString(R.string.group_sys_unpin, a)
         "unban" -> ctx.getString(R.string.group_sys_unban, a, t)
         "rank" -> if (value.isBlank()) ctx.getString(R.string.group_sys_rank_off, a, t) else ctx.getString(R.string.group_sys_rank, a, t, value)
+        "allow" -> {
+            val parts = value.split(":")
+            val kindLabel = ctx.getString(if (parts.getOrElse(0) { "" } == "posts") R.string.group_kind_posts else R.string.group_kind_loops)
+            ctx.getString(if (parts.getOrElse(1) { "" } == "on") R.string.group_sys_allow_on else R.string.group_sys_allow_off, a, kindLabel)
+        }
         "invite_reset" -> ctx.getString(R.string.group_sys_invite_reset, a)
         "invite_toggle" -> ctx.getString(if (value == "on") R.string.group_sys_invite_on else R.string.group_sys_invite_off, a)
         "approval" -> ctx.getString(if (value == "on") R.string.group_sys_approval_on else R.string.group_sys_approval_off, a)
@@ -293,6 +298,17 @@ private class GMsg(
     val edited: Boolean,
     val forwarded: Boolean,
     val poll: GPoll?,
+    val stickerId: String?,
+    val loopId: String?,
+    val loopOwnerHash: String,
+    val loopOwnerName: String,
+    val loopGone: Boolean,
+    val trackId: String?,
+    val trackOwnerHash: String,
+    val trackOwnerName: String,
+    val trackCaption: String,
+    val trackHasImage: Boolean,
+    val trackGone: Boolean,
     val blockedHidden: Boolean,
     val rankName: String,
     val rankColor: Int?,
@@ -342,6 +358,8 @@ private fun JSONObject.toGMsg(): GMsg? {
     val voice = optJSONObject("voice")
     val image = optJSONObject("image")
     val rank = sender?.optJSONObject("rank")
+    val loopObj = optJSONObject("loop")
+    val trackObj = optJSONObject("track")
     val mentionList = ArrayList<String>()
     val ment = optJSONArray("mentions")
     if (ment != null) {
@@ -376,6 +394,17 @@ private fun JSONObject.toGMsg(): GMsg? {
         edited = !isNull("edited") && optLong("edited") > 0L,
         forwarded = optBoolean("forwarded"),
         poll = optJSONObject("poll")?.toGPoll(),
+        stickerId = optJSONObject("sticker")?.optString("id")?.takeIf { it.isNotEmpty() },
+        loopId = loopObj?.optString("id")?.takeIf { it.isNotEmpty() },
+        loopOwnerHash = loopObj?.optJSONObject("owner")?.optString("hash").orEmpty(),
+        loopOwnerName = loopObj?.optJSONObject("owner")?.optString("name").orEmpty(),
+        loopGone = loopObj?.optBoolean("gone") == true,
+        trackId = trackObj?.optString("id")?.takeIf { it.isNotEmpty() },
+        trackOwnerHash = trackObj?.optJSONObject("owner")?.optString("hash").orEmpty(),
+        trackOwnerName = trackObj?.optJSONObject("owner")?.optString("name").orEmpty(),
+        trackCaption = trackObj?.optString("caption").orEmpty(),
+        trackHasImage = trackObj?.optBoolean("hasImage") == true,
+        trackGone = trackObj?.optBoolean("gone") == true,
         blockedHidden = optBoolean("blockedHidden"),
         rankName = rank?.optString("name").orEmpty(),
         rankColor = if (rank == null || rank.isNull("color")) null else rank.optInt("color"),
@@ -404,6 +433,10 @@ private fun mentionText(text: String, names: List<String>, all: Boolean, color: 
 
 /** A short line standing for a message (its text, or what kind of message it is). */
 private fun gSnippet(ctx: Context, m: GMsg): String = when {
+    m.stickerId != null -> "😊 " + ctx.getString(R.string.chat_kind_sticker)
+    m.loopId != null -> "🎬 " + ctx.getString(R.string.chat_kind_loop)
+    m.trackId != null -> "🖼️ " + ctx.getString(R.string.chat_kind_track)
+    m.poll != null -> "📊 " + m.poll.q
     m.voiceMs != null -> "🎤 " + ctx.getString(R.string.chat_kind_voice)
     m.hasImage && m.text.isEmpty() -> "📷 " + ctx.getString(R.string.chat_kind_image)
     else -> m.text
@@ -586,6 +619,8 @@ fun GroupChatScreen(
     onBack: () -> Unit,
     onOpenProfile: (String) -> Unit,
     onOpenInfo: () -> Unit,
+    onOpenLoop: (String, String) -> Unit,
+    onOpenPost: (String) -> Unit,
 ) {
     BackHandler { onBack() }
     val ctx = LocalContext.current
@@ -611,6 +646,7 @@ fun GroupChatScreen(
     var forwarding by remember { mutableStateOf<GMsg?>(null) }
     var seenFor by remember { mutableStateOf<GMsg?>(null) }
     var pollDialog by remember { mutableStateOf(false) }
+    var showStickers by remember { mutableStateOf(false) }
     var searching by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     var hits by remember { mutableStateOf<List<GHit>>(emptyList()) }
@@ -850,6 +886,24 @@ fun GroupChatScreen(
                 addSent(r.body)
                 pendingImage = null
                 input = ""
+                replyTo = null
+            } else {
+                failed(r.status, r.message(ctx))
+            }
+        }
+    }
+
+    fun sendSticker(id: String) {
+        val quoted = replyTo
+        scope.launch {
+            busy = true
+            error = ""
+            val body = JSONObject().put("gid", gid).put("sticker", id)
+            if (quoted != null) body.put("reply", quoted.n)
+            val r = net.post("/candy/group/send", body)
+            busy = false
+            if (r.ok) {
+                addSent(r.body)
                 replyTo = null
             } else {
                 failed(r.status, r.message(ctx))
@@ -1263,7 +1317,19 @@ fun GroupChatScreen(
                                     if (m.rankName.isNotBlank()) RankChip(m.rankName, m.rankColor)
                                 }
                             }
-                            Surface(
+                            val stickerId = m.stickerId
+                            if (stickerId != null && !m.deleted) {
+                                Column(horizontalAlignment = if (m.mine) Alignment.End else Alignment.Start) {
+                                    if (m.forwarded) ForwardedLabel(MaterialTheme.colorScheme.onSurfaceVariant)
+                                    StickerImage(
+                                        stickerId, net.token, 120.dp,
+                                        Modifier.combinedClickable(
+                                            onClick = {},
+                                            onLongClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); selected = m },
+                                        ),
+                                    )
+                                }
+                            } else Surface(
                                 shape = shape,
                                 color = bubbleColor,
                                 modifier = Modifier
@@ -1291,6 +1357,10 @@ fun GroupChatScreen(
                                             val snippet = when (m.replyKind) {
                                                 "voice" -> "🎤 " + stringResource(R.string.chat_kind_voice)
                                                 "image" -> "📷 " + stringResource(R.string.chat_kind_image)
+                                                "sticker" -> "😊 " + stringResource(R.string.chat_kind_sticker)
+                                                "loop" -> "🎬 " + stringResource(R.string.chat_kind_loop)
+                                                "track" -> "🖼️ " + stringResource(R.string.chat_kind_track)
+                                                "poll" -> "📊 " + m.replyText
                                                 else -> m.replyText
                                             }
                                             Box(
@@ -1324,6 +1394,49 @@ fun GroupChatScreen(
                                                 onClick = { imageMsg = m },
                                                 onLongClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); selected = m },
                                             )
+                                        }
+                                        val loopId = m.loopId
+                                        if (loopId != null) {
+                                            if (m.loopGone) {
+                                                Text(stringResource(R.string.chat_loop_gone), color = textColor, style = MaterialTheme.typography.bodySmall)
+                                            } else {
+                                                Box(
+                                                    Modifier
+                                                        .width(150.dp)
+                                                        .clip(MaterialTheme.shapes.small)
+                                                        .combinedClickable(
+                                                            onClick = { onOpenLoop(m.loopOwnerHash, loopId) },
+                                                            onLongClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); selected = m },
+                                                        ),
+                                                ) {
+                                                    PostImage(loopId, net.token, true, 1f)
+                                                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.align(Alignment.BottomStart).padding(6.dp).size(24.dp))
+                                                }
+                                                Text(m.loopOwnerName.ifBlank { m.loopOwnerHash }, color = textColor, style = MaterialTheme.typography.labelSmall)
+                                            }
+                                        }
+                                        val trackId = m.trackId
+                                        if (trackId != null) {
+                                            if (m.trackGone) {
+                                                Text(stringResource(R.string.chat_track_gone), color = textColor, style = MaterialTheme.typography.bodySmall)
+                                            } else {
+                                                Column(
+                                                    Modifier
+                                                        .width(180.dp)
+                                                        .clip(MaterialTheme.shapes.small)
+                                                        .combinedClickable(
+                                                            onClick = { onOpenPost(trackId) },
+                                                            onLongClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); selected = m },
+                                                        ),
+                                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                                ) {
+                                                    if (m.trackHasImage) PostImage(trackId, net.token, true, 1f)
+                                                    Text(m.trackOwnerName.ifBlank { m.trackOwnerHash }, color = textColor, style = MaterialTheme.typography.labelSmall)
+                                                    if (m.trackCaption.isNotBlank()) {
+                                                        Text(m.trackCaption, color = textColor, style = MaterialTheme.typography.bodySmall, maxLines = 3)
+                                                    }
+                                                }
+                                            }
                                         }
                                         val pollModel = m.poll
                                         if (pollModel != null) PollBlock(pollModel, textColor) { choice -> votePoll(m, choice) }
@@ -1373,11 +1486,7 @@ fun GroupChatScreen(
             }
             val quoted = replyTo
             if (quoted != null && editingNow == null) {
-                val quotedText = when {
-                    quoted.voiceMs != null -> stringResource(R.string.chat_kind_voice)
-                    quoted.hasImage && quoted.text.isEmpty() -> stringResource(R.string.chat_kind_image)
-                    else -> quoted.text.take(80)
-                }
+                val quotedText = gSnippet(ctx, quoted).take(80)
                 ComposerNote(
                     Icons.AutoMirrored.Rounded.Reply,
                     stringResource(R.string.chat_replying, if (quoted.mine) stringResource(R.string.nav_me) else quoted.senderName.ifBlank { quoted.senderHash }),
@@ -1473,6 +1582,7 @@ fun GroupChatScreen(
                                 )
                             }
                             if (editing == null) {
+                                AppIconButton(Icons.Rounded.EmojiEmotions, null, { showStickers = true }, tint = onBarMuted)
                                 AppIconButton(Icons.Rounded.Checklist, stringResource(R.string.group_poll_new), { pollDialog = true }, tint = onBarMuted)
                                 AppIconButton(Icons.Rounded.Image, null, { pickImage.launch("image/*") }, tint = onBarMuted)
                             }
@@ -1538,6 +1648,16 @@ fun GroupChatScreen(
                     }
                 }
             },
+        )
+    }
+    if (showStickers) {
+        StickerPicker(
+            net = net,
+            onPick = { id ->
+                showStickers = false
+                sendSticker(id)
+            },
+            onDismiss = { showStickers = false },
         )
     }
     val fwd = forwarding
@@ -1764,6 +1884,8 @@ fun GroupInfoScreen(
     var themeId by remember { mutableStateOf("default") }
     var themeOpen by remember { mutableStateOf(false) }
     var disappear by remember { mutableStateOf(0L) }
+    var allowPosts by remember { mutableStateOf(true) }
+    var allowLoops by remember { mutableStateOf(true) }
     var disappearOpen by remember { mutableStateOf(false) }
     var timeoutFor by remember { mutableStateOf<GMember?>(null) }
     var transferFor by remember { mutableStateOf<GMember?>(null) }
@@ -1784,6 +1906,8 @@ fun GroupInfoScreen(
             pending = g.optInt("pending")
             themeId = g.optString("theme", "default")
             disappear = g.optLong("disappear")
+            allowPosts = g.optBoolean("allowPosts", true)
+            allowLoops = g.optBoolean("allowLoops", true)
             myRole = g.optString("myRole", "member")
             canManage = g.optBoolean("canManage")
             canInfo = g.optBoolean("canInfo")
@@ -1958,6 +2082,32 @@ fun GroupInfoScreen(
                     Icons.Rounded.Refresh,
                     stringResource(R.string.cs_disappear) + ": " + (if (disappear <= 0L) stringResource(R.string.cs_off) else durationLabel(ctx, disappear)),
                 ) { disappearOpen = true }
+            }
+        }
+        if (isStaff) {
+            item {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(stringResource(R.string.group_allow_posts), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                    Switch(checked = allowPosts, onCheckedChange = { on ->
+                        allowPosts = on
+                        act("/candy/group/allow", JSONObject().put("kind", "posts").put("on", on))
+                    })
+                }
+            }
+            item {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(stringResource(R.string.group_allow_loops), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                    Switch(checked = allowLoops, onCheckedChange = { on ->
+                        allowLoops = on
+                        act("/candy/group/allow", JSONObject().put("kind", "loops").put("on", on))
+                    })
+                }
             }
         }
         if (canStats) item { InfoRow(Icons.Rounded.Insights, stringResource(R.string.group_activity)) { statsOpen = true } }
